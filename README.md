@@ -15,6 +15,19 @@ makes it interactive, until the stop button or Escape.
 
 `/skill` tells any agent how to draw and how to answer the comments (`skill.md`). `shots.sh` takes a picture of each saved frame with Chrome. There is no model in here.
 
+## Free: in a link, with no server
+
+On GitHub Pages, any agent learns it from `docs/skill.md`.
+
+    docs/link.py make login.html=390x844 prices.html     # prints one link with both frames
+    docs/link.py read 'https://…/c/#1…'                  # the frames and the comments of a link
+
+The canvas is compressed (deflate) in base64url after the `#`, which a browser never sends to the server. `docs/c/` opens it on
+GitHub Pages. A person clicks a part and comments. "Copy for your agent" gives a
+short command with only the comments, and the agent keeps them in `canvas/comments.jsonl`. "Copy link" gives a new link with
+everything, for another person. It is not live: each change is another link.
+Who has the link has the canvas. Large frames make a long link, which many chats cut.
+
 ## Online
 
 `just package`, then the `Dockerfile` makes the image. It needs two variables, and a volume at `/app/frames`:
@@ -23,3 +36,7 @@ makes it interactive, until the stop button or Escape.
 - `CANVAS_KEY`: 20 letters or more. Whoever has the common link sees and comments. The secret link, `https://…/#key=<key>`, also moves frames and copies the instruction with which an agent draws.
 
 One server is one canvas. The pictures (`shot.png`) need Chrome, so they do not exist in the image.
+
+## License
+
+[MIT](LICENSE). What changed: [CHANGELOG.md](CHANGELOG.md). The font Jost of the site has its own license, in `docs/fonts/OFL.txt`.
