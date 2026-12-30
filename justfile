@@ -6,9 +6,9 @@ export TMPDIR := env("HOME") / ".cache/blood-live/tmp"
 _default:
     @just --list
 
-# Live reload on http://127.0.0.1:18453: save a .blood file and the open pages change
-dev: _ready
-    ./dev.sh
+# Live reload on http://127.0.0.1:18453: save a .blood file and the open pages change. Takes what the binary takes
+dev *args: _ready
+    ./dev.sh {{args}}
 
 # Run the tests, without a socket
 test: _ready
@@ -19,12 +19,12 @@ check: _ready
     blood check
     blood lint
 
-# Build what the Dockerfile carries: the server and the panel
-package: _ready
-    ui/build.sh
-    blood build --release -o ./canvas
+# Build the binary, one file with everything: ./blood-canvas. With musl it runs on any Linux (x86-64)
+package target="": _ready
+    blood build --release {{ if target == "" { "" } else { "--target " + target } }} -o ./blood-canvas
 
 # A new clone has the lock file but not the packages
 _ready:
     @mkdir -p "$TMPDIR"
     @blood pkg fetch
+    @./embed.sh

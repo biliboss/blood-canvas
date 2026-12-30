@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Streams the HTML that a command writes into a frame of the canvas, piece by piece.
 
-some-command | ./draw.py login
+some-command | ./draw.py login      # CANVAS_PORT: another port than 18453
 """
 import codecs, http.client, os, sys
 
@@ -9,7 +9,7 @@ import codecs, http.client, os, sys
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
-    server = http.client.HTTPConnection("127.0.0.1", 18453, timeout=20)
+    server = http.client.HTTPConnection("127.0.0.1", int(os.environ.get("CANVAS_PORT", 18453)), timeout=20)
 
     def send(act, text=""):
         server.request("POST", f"/frames/{sys.argv[1]}/{act}", text.encode(), {"X-Canvas": "1"})

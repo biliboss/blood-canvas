@@ -2,6 +2,27 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow [Semantic Versioning](https://semver.org).
 
+## [0.2.0] - 2026-12-30
+
+Local first: the canvas is one binary, and the screens are files in your repository.
+
+### Added
+
+- One file with everything inside: no folder beside it. The Linux build runs on any x86-64 distribution.
+- You choose where things live: the folder of the screens, `--state` for the rest, `--port`, `--share`, `--help`.
+- A screen changed on disk, by an editor or by git, shows within about 1 s. An agent may just write the file.
+
+### Changed
+
+- The screens live in `canvas/`, for git, and comments, old versions and pictures in `canvas/.state/`, which git ignores. To keep a folder of 0.1.0: `blood-canvas frames --state frames`.
+- `--share` with `CANVAS_KEY` takes the place of `PORT`.
+- The site is only the landing page.
+
+### Removed
+
+- The canvas inside a link: `link.py`, the page that opened it and its skill. Links made with 0.1.0 do not open any more. The screens are still inside them: the `link.py` of 0.1.0 reads them (`link.py read '<link>' folder`).
+- The `Dockerfile`.
+
 ## [0.1.0] - 2026-12-30
 
 The first version: agents draw on an infinite canvas, and people watch and comment.

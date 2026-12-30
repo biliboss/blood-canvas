@@ -1,12 +1,12 @@
 // How many frames fit: a copy of the canvas (port 18454) fills with one saved frame, and the score shows live on the real canvas.
-// Run it in a budget: systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 -p CPUQuota=600% node load.mjs <folder of the copy> [frame]
+// Run it in a budget: systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 -p CPUQuota=600% node load.mjs <empty folder> [frame]
 import { createRequire } from 'module'; import { spawn, execSync } from 'child_process'; import fs from 'fs'
 const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM ?? import.meta.url)('playwright')
-const dir = process.argv[2], name = process.argv[3] ?? 'design-system', here = import.meta.dirname
+const dir = process.argv[2], name = process.argv[3] ?? 'design-system', from = process.env.SCREENS ?? 'canvas', here = import.meta.dirname
 const U = 'http://127.0.0.1:18454', LIVE = 'http://127.0.0.1:18453', SCORE = 'teste-de-carga', wait = ms => new Promise(r => setTimeout(r, ms))
 const post = (u, frame, act, body = '') => fetch(`${u}/frames/${frame}/${act}`, { method: 'POST', headers: { 'X-Canvas': '1' }, body }).then(async r => { if (!r.ok) throw new Error(`${act} ${r.status} ${await r.text()}`) })
-const html = fs.readFileSync(`${here}/frames/${name}.html`, 'utf8'), [w, h] = fs.readFileSync(`${here}/frames/${name}.place`, 'utf8').trim().split(' ').slice(-2).map(Number)
-const server = spawn('./canvas.dev', { cwd: dir, stdio: 'ignore' })
+const html = fs.readFileSync(`${from}/${name}.html`, 'utf8'), [w, h] = fs.readFileSync(`${from}/${name}.place`, 'utf8').trim().split(' ').slice(-2).map(Number)
+const server = spawn(`${here}/blood-canvas`, [dir, '--port', '18454'], { stdio: 'ignore' })
 const pss = pid => { try { return Number(/^Pss:\s+(\d+)/m.exec(fs.readFileSync(`/proc/${pid}/smaps_rollup`, 'utf8'))[1]) / 1024 } catch { return 0 } }
 const ticks = pid => { try { const s = fs.readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1].split(' '); return Number(s[11]) + Number(s[12]) } catch { return 0 } }
 const tree = pid => { const kids = {}; for (const l of execSync('ps -eo pid=,ppid=').toString().trim().split('\n')) { const [p, q] = l.trim().split(/\s+/); (kids[q] ??= []).push(p) } const out = [], go = p => { out.push(p); (kids[p] ?? []).forEach(go) }; go(String(pid)); return out }
