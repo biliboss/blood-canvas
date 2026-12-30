@@ -1,5 +1,4 @@
 .blood/
-canvas
 canvas.next
 canvas.dev
 canvas.log
@@ -7,4 +6,6 @@ ui.out/
 ui.next/
 frames/
 __pycache__/
-/canvas
+/blood-canvas
+assets.c
+assets.next

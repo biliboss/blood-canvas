@@ -1,0 +1,47 @@
+/// Where everything lives: the screens and the state in folders that the person chose, and our own files inside the binary.
+namespace canvas
+
+pub service Store {
+    /// The folder of the screens: `<name>.html`, `<name>.place` and `components/`. It belongs in a repository.
+    fn screens() -> str
+    /// The folder of the rest: comments, old versions, pictures and `updates.json`.
+    fn state() -> str
+}
+
+pub layer Folders(at: str, rest: str): Store {
+    fn screens() -> str { at.clone() }
+    fn state() -> str { rest.clone() }
+}
+
+/// The files that `embed.sh` puts inside the binary.
+pub extern service Built {
+    fn read(name: [u8], mut out: [u8]) -> u64 = "canvas_asset"
+}
+
+pub service Assets {
+    fn get(name: str) -> Vec<u8>
+}
+
+/// While we develop (`CANVAS_DEV`), the files on disk win, so a change shows with no build.
+pub layer Carried(from_disk: bool): Assets needs { std.sys.Fs, Built } {
+    fn get(name: str) -> Vec<u8> {
+        if from_disk && name != "components" { return std.sys.Fs.read(name) ?? [] }
+        let none: Vec<u8> = []
+        let out = Vec.filled(Built.read(std.bytes.of_str(name), mut none), 0u8)
+        let _ = Built.read(std.bytes.of_str(name), mut out)
+        out
+    }
+}
+
+/// One of our files. Empty: there is no such file.
+fn asset(name: str) -> Vec<u8> needs { Assets } { Assets.get(name) }
+
+/// Moves a file. The two folders may be on different disks, where a rename does not work.
+fn shift(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.rename(from, to) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Fs.write_atomic(to, std.sys.Fs.read(from)?)?
+            std.sys.Fs.remove(from)?
+        }
+    }
+}

@@ -44,6 +44,12 @@ send end </dev/null                      # always: it saves the frame
 - A command that writes HTML can stream line by line: `while IFS= read -r l; do printf '%s\n' "$l" | send html; done`
 - To draw several screens at once, use one name for each.
 
+## Or write the file
+
+Each screen is a file in the folder the person chose (`canvas/` when they chose none): `canvas/login.html`, and `canvas/login.place` with `x y width height`. Write or change it with your own tools and the canvas shows it within about 1 s. The folder belongs in the repository, so commit it with the code. Do not touch `canvas/.state/`.
+
+This shows the screen all at once. To let people watch it grow, send it in pieces as above. After you answer a comment by changing the file, close it with `reply`.
+
 ## Change a frame
 
 1. `curl -s {{url}}/frames` lists them: name, being drawn or not, and x y width height.
@@ -79,11 +85,13 @@ Swap the numbers to lay a sheet on its side. In a large frame use large text: pe
 
 ## See your frame
 
-A picture of each saved frame comes about 1 s after `end`, in the frame's own size. Look at it before you say it is ready: cut text, empty areas, small letters.
+Where the pictures are on (`shots.sh` of the source, with Chrome), one of each saved frame comes about 1 s after `end`, in the frame's own size. Look at it before you say it is ready: cut text, empty areas, small letters.
 
 ```sh
-sleep 2; until curl -sf {{url}}/frames/login/shot.png -o login.png; do sleep 1; done
+for i in 1 2 3 4 5; do sleep 1; curl -sf {{url}}/frames/login/shot.png -o login.png && break; done
 ```
+
+No picture after that: they are off. Use your own browser.
 
 ## Know what happened
 
@@ -160,7 +168,7 @@ If you take a comment and stay 10 minutes with no answer and no drawing, it wait
 
 - HTML, CSS and inline SVG. A script runs only when the person presses play on the frame, so the screen must look right without it. No outside images or fonts.
 - Put a small `<style>` before each part, then its HTML, so the screen fills in from the top.
-- Write the texts in Brazilian Portuguese, with real content.
+- Write the texts in the language of the person, with real content.
 - Change only the frames you were asked for: `begin` with the name of an old frame replaces it. Look at the list first.
 - The canvas has no agent of its own. Whoever works with the person watches the comments.
 

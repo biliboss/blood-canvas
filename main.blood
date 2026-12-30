@@ -1,12 +1,12 @@
 namespace canvas
 
-/// The port on this machine, where the server listens on 127.0.0.1 only. A host that sets `PORT` gets that port, open to all.
+/// The port when nobody asks for another one.
 pub const PORT: u16 = 18453
 
 /// How much can wait for a slow reader of a live stream. A piece of 1 MB must fit, or the server drops everyone who listens.
 const QUEUE: u64 = 16_777_216
 
-/// One frame of the canvas. The server keeps it in memory while an agent streams it; `frames/<name>.html` is the saved copy.
+/// One frame of the canvas. The server keeps it in memory while an agent streams it; `<name>.html` is the saved copy.
 pub struct Frame {
     name: str
     html: str = ""
@@ -87,7 +87,7 @@ fn busy(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, name: str) -> bool 
 }
 
 /// What the agent sends: `begin` empties the frame, `html` adds a piece, `think` is its thought, `end` saves the frame.
-fn receive(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, act: str, name: str, move text: str) -> http.Response needs { std.sys.Fs, std.sys.Clock, http.SseHub } {
+fn receive(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, act: str, name: str, move text: str) -> http.Response needs { std.sys.Fs, Store, std.sys.Clock, http.SseHub } {
     if !valid_name(name) { return plain(400, "a frame name has small letters, digits and hyphens\n") }
     let now = std.sys.Clock.wall().ns
     if act == "begin" {
@@ -130,19 +130,19 @@ fn receive(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, act: str, name: 
     if act != "end" { return plain(200, "ok\n") }
     let html = std.sync.Shared.with_mutex(frames, { mut all => with_frame(mut all, name, |mut f| f.html.clone()) })
     // The version before this one goes to `removed/`, where `restore` finds it. The old picture is no longer true.
-    let old = std.sys.Fs.read_text("frames/$name.html") ?? ""
+    let old = std.sys.Fs.read_text("${Store.screens()}/$name.html") ?? ""
     if old != "" && old != html {
         try {
-            std.sys.Fs.make_dir_all("frames/removed")?
-            std.sys.Fs.rename("frames/$name.html", "frames/removed/$name.${std.sys.Clock.wall().ns}.html")?
+            std.sys.Fs.make_dir_all("${Store.state()}/removed")?
+            shift("${Store.screens()}/$name.html", "${Store.state()}/removed/$name.${std.sys.Clock.wall().ns}.html")?
         } catch { std.sys.IoError { .. } => return plain(500, "the old version was not kept\n") }
     }
-    if old != html { std.sys.Fs.remove("frames/$name.png") ?? () }
-    save("frames/$name.html", html)
+    if old != html { std.sys.Fs.remove("${Store.state()}/$name.png") ?? () }
+    save("${Store.screens()}/$name.html", html)
 }
 
 /// Draws the whole frame at once.
-fn redraw(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, name: str, place: str, move html: str) -> http.Response needs { std.sys.Fs, std.sys.Clock, http.SseHub } {
+fn redraw(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, name: str, place: str, move html: str) -> http.Response needs { std.sys.Fs, Store, std.sys.Clock, http.SseHub } {
     let _ = receive(frames, "begin", name, "Nova versão.")
     if place != "" { let _ = move_frame(frames, name, place.clone()) }
     let _ = receive(frames, "html", name, move html)
@@ -150,12 +150,12 @@ fn redraw(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, name: str, place:
 }
 
 /// Changes one passage of a saved frame. `text` is the old passage, a line with `====`, and the new one.
-fn patch(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, name: str, text: str) -> http.Response needs { std.sys.Fs, std.sys.Clock, http.SseHub } {
+fn patch(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, name: str, text: str) -> http.Response needs { std.sys.Fs, Store, std.sys.Clock, http.SseHub } {
     if !valid_name(name) { return plain(400, "no such frame\n") }
     let sides = text.split("\n====\n")
     if sides.len() != 2 || sides[0] == "" { return plain(400, "send the old passage, a line with ==== and the new passage\n") }
     let new = sides[1].strip_suffix("\n") ?? sides[1].clone()
-    let html = std.sys.Fs.read_text("frames/$name.html") ?? ""
+    let html = std.sys.Fs.read_text("${Store.screens()}/$name.html") ?? ""
     if html == "" { return plain(404, "no saved frame with this name\n") }
     if busy(frames, name) { return plain(409, "someone is drawing this frame now\n") }
     let around = html.split(sides[0])
@@ -164,29 +164,29 @@ fn patch(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, name: str, text: s
 }
 
 /// Brings back the version before this one, or a frame that left. Doing it again undoes it.
-fn bring_back(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, name: str) -> http.Response needs { std.sys.Fs, std.sys.Clock, http.SseHub } {
+fn bring_back(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, name: str) -> http.Response needs { std.sys.Fs, Store, std.sys.Clock, http.SseHub } {
     if !valid_name(name) { return plain(400, "no such frame\n") }
     if busy(frames, name) { return plain(409, "someone is drawing this frame now\n") }
     let last = 0u64
-    for entry in std.sys.Fs.list("frames/removed") ?? [] {
+    for entry in std.sys.Fs.list("${Store.state()}/removed") ?? [] {
         let parts = entry.name.split(".")
         if parts.len() != 3 || parts[0] != name || parts[2] != "html" { continue }
         let when = std.num.parse_u64(parts[1]) ?? 0u64
         if when > last { last = when }
     }
-    let html = std.sys.Fs.read_text("frames/removed/$name.$last.html") ?? ""
+    let html = std.sys.Fs.read_text("${Store.state()}/removed/$name.$last.html") ?? ""
     if html == "" { return plain(404, "there is no older version\n") }
-    let place = std.sys.Fs.read_text("frames/removed/$name.$last.place") ?? ""
+    let place = std.sys.Fs.read_text("${Store.state()}/removed/$name.$last.place") ?? ""
     let answer = redraw(frames, name, place, move html)
     if answer.status == 200 {
-        std.sys.Fs.remove("frames/removed/$name.$last.html") ?? ()
-        std.sys.Fs.remove("frames/removed/$name.$last.place") ?? ()
+        std.sys.Fs.remove("${Store.state()}/removed/$name.$last.html") ?? ()
+        std.sys.Fs.remove("${Store.state()}/removed/$name.$last.place") ?? ()
     }
     answer
 }
 
 /// Writes down what happened, and tells who follows `/updates/live`.
-fn record(updates: std.sync.Shared<std.sync.Mutex<Vec<Update>>>, name: str, act: str, text: str) needs { std.sys.Fs, std.sys.Clock, http.SseHub } {
+fn record(updates: std.sync.Shared<std.sync.Mutex<Vec<Update>>>, name: str, act: str, text: str) needs { std.sys.Fs, Store, std.sys.Clock, http.SseHub } {
     let at = std.time.format_rfc3339(std.sys.Clock.wall())
     let shot = if act == "end" || act == "patch" || act == "restore" { "/frames/$name/shot.png" } else { "" }
     let words = if act == "patch" || act == "end" { "" } else { text.trim().clone() }
@@ -201,13 +201,15 @@ fn record(updates: std.sync.Shared<std.sync.Mutex<Vec<Update>>>, name: str, act:
         (std.json.encode(all), last, id)
     })
     if all == "" { return }
-    let _ = save("frames/updates.json", all)
+    let _ = save("${Store.state()}/updates.json", all)
     let _ = http.SseHub.publish("updates", http.SseFrame { event: "update", id: "$id", data: last })
 }
 
-/// Every 10 s: a comment whose agent went silent waits again.
-pub layer Patience(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, updates: std.sync.Shared<std.sync.Mutex<Vec<Update>>>): http.Ticker needs { std.sys.Fs, std.sys.Clock, http.SseHub } {
-    fn on_tick(_now_ms: u64) -> http.TickAction {
+/// Every second: a screen changed in its file, by an editor or by git, shows. Every 10 s: a comment whose agent went silent waits again.
+pub layer Patience(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, updates: std.sync.Shared<std.sync.Mutex<Vec<Update>>>): http.Ticker needs { std.sys.Fs, Store, std.sys.Clock, http.SseHub } {
+    fn on_tick(now_ms: u64) -> http.TickAction {
+        for (name, act) in follow(frames) catch { std.sys.IoError { .. } => return .Continue } { record(updates, name, act, "") }
+        if now_ms % 10_000 >= 1000 { return .Continue }
         for name in release(frames) catch { std.sys.IoError { .. } => return .Continue } {
             let _ = http.SseHub.publish("canvas", http.SseFrame { event: "release", data: "$name 0\n" })
             record(updates, name, "release", "")
@@ -216,19 +218,62 @@ pub layer Patience(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, updates:
     }
 }
 
+/// Takes in what changed in the folder without passing here. Answers each frame that changed, and how.
+fn follow(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>) -> Vec<(str, str)> needs { std.sys.Fs, Store, std.sys.Clock, http.SseHub } fails { std.sys.IoError } {
+    let now = std.sys.Clock.wall().ns
+    let out: Vec<(str, str)> = []
+    let there: Vec<str> = []
+    for saved in load()? {
+        there.push(saved.name.clone())
+        let old: Option<Frame> = std.sync.Shared.with_mutex(frames, { all =>
+            for f in all { if f.name == saved.name { return .Some(f.clone()) } }
+            .None
+        })
+        // An empty file is one that an editor is writing now.
+        if saved.html == "" { continue }
+        if old is .Some(f) && (f.open || now - f.touched < 2_000_000_000 || (f.html == saved.html && f.place == saved.place)) { continue }
+        let same = if old is .Some(f) { f.html == saved.html } else { false }
+        std.sync.Shared.with_mutex(frames, { mut all => with_frame(mut all, saved.name, |mut f| {
+            f.html = saved.html.clone()
+            f.place = saved.place.clone()
+            f.seq = 1
+        }) })
+        let name = saved.name.clone()
+        if !same {
+            let _ = http.SseHub.publish("canvas", http.SseFrame { event: "begin", data: "$name 0\n" })
+            let _ = http.SseHub.publish("canvas", http.SseFrame { event: "html", data: "$name 1\n${saved.html}" })
+            let _ = http.SseHub.publish("canvas", http.SseFrame { event: "end", data: "$name 1\n" })
+            std.sys.Fs.remove("${Store.state()}/$name.png") ?? ()
+            out.push((name.clone(), "end"))
+        }
+        if saved.place != "" { let _ = http.SseHub.publish("canvas", http.SseFrame { event: "place", data: "$name 0\n${saved.place}" }) }
+    }
+    let gone = std.sync.Shared.with_mutex(frames, { mut all =>
+        let gone: Vec<str> = []
+        for f in all { if !f.open && now - f.touched >= 2_000_000_000 && !there.contains(f.name) { gone.push(f.name.clone()) } }
+        all.retain(|f| !gone.contains(f.name))
+        gone
+    })
+    for name in gone {
+        let _ = http.SseHub.publish("canvas", http.SseFrame { event: "remove", data: "$name 0\n" })
+        out.push((name.clone(), "remove"))
+    }
+    out
+}
+
 /// Keeps what the person asked for in a file of its own, until an agent takes it.
 /// The first line of `text` is the element they clicked; the rest is their comment.
-fn note(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, name: str, text: str) -> http.Response needs { std.sys.Fs, std.sys.Clock, http.SseHub } {
+fn note(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, name: str, text: str) -> http.Response needs { std.sys.Fs, Store, std.sys.Clock, http.SseHub } {
     if !valid_name(name) || text.len() > 4000 { return plain(400, "the comment is too long\n") }
     let cut = text.find("\n") ?? text.len()
     if text[cut..text.len()].trim() == "" { return plain(400, "send the element in the first line and the comment after it\n") }
     if !known(frames, name) { return plain(404, "no such frame\n") }
     // Anyone with the link writes here: the disk must not fill up.
     let waiting: i64 = 0
-    for entry in std.sys.Fs.list("frames") ?? [] { if entry.name.ends_with(".waiting") { waiting += 1 } }
+    for entry in std.sys.Fs.list(Store.state()) ?? [] { if entry.name.ends_with(".waiting") { waiting += 1 } }
     if waiting >= WAITING { return plain(429, "too many comments wait for an answer: try again later\n") }
     let now = std.sys.Clock.wall().ns
-    let answer = save("frames/$name.$now.waiting", text)
+    let answer = save("${Store.state()}/$name.$now.waiting", text)
     if answer.status == 200 { let _ = http.SseHub.publish("canvas", http.SseFrame { event: "note", data: "$name 0\n$text" }) }
     answer
 }
@@ -237,12 +282,12 @@ fn note(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, name: str, text: st
 enum Next { Stay, To { state: str }, Taken { who: str } }
 
 /// The comments of `frame` (empty: of all) whose files end in `state`, one in each line: frame, state, element, comment, who took it, id.
-fn comments(frame: str, state: str, next: Next) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+fn comments(frame: str, state: str, next: Next) -> str needs { std.sys.Fs, Store, std.sys.Clock } fails { std.sys.IoError } {
     let out = ""
-    for entry in std.sys.Fs.list("frames")? {
+    for entry in std.sys.Fs.list(Store.state())? {
         let parts = entry.name.split(".")
         if parts.len() != 3 || parts[2] != state || (frame != "" && parts[0] != frame) { continue }
-        let old = "frames/${entry.name}"
+        let old = "${Store.state()}/${entry.name}"
         let text = std.text.from_utf8_lossy(std.sys.Fs.read(old)?).replace("\t", " ")
         let lines = text.split("\n")
         // A taken comment has one line more, the first: when, and who.
@@ -257,7 +302,7 @@ fn comments(frame: str, state: str, next: Next) -> str needs { std.sys.Fs, std.s
             .To { state: after } => (after.clone(), rest.clone())
             .Taken { who } => ("taken", "${std.sys.Clock.wall().ns} ${who.replace("\n", " ")}\n$rest")
         }
-        std.sys.Fs.write_atomic("frames/${parts[0]}.${parts[1]}.$new_state", std.bytes.of_str(new_text))?
+        std.sys.Fs.write_atomic("${Store.state()}/${parts[0]}.${parts[1]}.$new_state", std.bytes.of_str(new_text))?
         std.sys.Fs.remove(old)?
     }
     out
@@ -269,7 +314,7 @@ fn after_space(line: str) -> str {
 }
 
 /// An agent adopts the comments that wait on a frame. The first one gets them; the next gets nothing.
-fn take(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, name: str, who: str) -> http.Response needs { std.sys.Fs, std.sys.Clock, http.SseHub } {
+fn take(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, name: str, who: str) -> http.Response needs { std.sys.Fs, Store, std.sys.Clock, http.SseHub } {
     if !valid_name(name) || who.trim() == "" || who.len() > 60 { return plain(400, "say who takes it, in up to 60 letters\n") }
     if !known(frames, name) { return plain(404, "no such frame\n") }
     let taken = comments(name, "waiting", .Taken { who: who.clone() }) catch { std.sys.IoError { .. } => return plain(500, "not taken\n") }
@@ -278,7 +323,7 @@ fn take(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, name: str, who: str
 }
 
 /// "I heard you": an agent adopts every comment that waits, on all the frames, in one go.
-fn ack(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, updates: std.sync.Shared<std.sync.Mutex<Vec<Update>>>, who: str) -> http.Response needs { std.sys.Fs, std.sys.Clock, http.SseHub } {
+fn ack(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, updates: std.sync.Shared<std.sync.Mutex<Vec<Update>>>, who: str) -> http.Response needs { std.sys.Fs, Store, std.sys.Clock, http.SseHub } {
     if who.trim() == "" || who.len() > 60 { return plain(400, "say who heard them, in up to 60 letters\n") }
     let names = std.sync.Shared.with_mutex(frames, { all =>
         let out: Vec<str> = []
@@ -297,7 +342,7 @@ fn ack(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, updates: std.sync.Sh
 }
 
 /// Answers the comments that an agent took with words, when the frame does not have to change.
-fn reply(name: str, text: str) -> http.Response needs { std.sys.Fs, std.sys.Clock, http.SseHub } {
+fn reply(name: str, text: str) -> http.Response needs { std.sys.Fs, Store, std.sys.Clock, http.SseHub } {
     if !valid_name(name) || text.trim() == "" || text.len() > 4000 { return plain(400, "send the answer, in up to 4000 letters\n") }
     let closed = comments(name, "taken", .To { state: "done" }) catch { std.sys.IoError { .. } => return plain(500, "not closed\n") }
     if closed == "" { return plain(409, "no comment of this frame is taken: send take first\n") }
@@ -306,14 +351,14 @@ fn reply(name: str, text: str) -> http.Response needs { std.sys.Fs, std.sys.Cloc
 }
 
 /// Lets a comment wait again when its agent went silent. Answers the frames where it happened.
-fn release(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>) -> Vec<str> needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+fn release(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>) -> Vec<str> needs { std.sys.Fs, Store, std.sys.Clock } fails { std.sys.IoError } {
     let now = std.sys.Clock.wall().ns
     let out: Vec<str> = []
-    for entry in std.sys.Fs.list("frames")? {
+    for entry in std.sys.Fs.list(Store.state())? {
         let parts = entry.name.split(".")
         if parts.len() != 3 || parts[2] != "taken" || out.contains(parts[0]) { continue }
         let name = parts[0].clone()
-        let text = std.text.from_utf8_lossy(std.sys.Fs.read("frames/${entry.name}")?)
+        let text = std.text.from_utf8_lossy(std.sys.Fs.read("${Store.state()}/${entry.name}")?)
         let when = std.num.parse_i64(text.split(" ")[0]) ?? 0
         let at_work = std.sync.Shared.with_mutex(frames, { all => all.any(|f| f.name == name && f.open && now - f.touched < PATIENCE) })
         if at_work || now - when < PATIENCE { continue }
@@ -324,30 +369,30 @@ fn release(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>) -> Vec<str> need
 }
 
 /// A drawing that stopped: the last saved version comes back, when there is one.
-fn restore(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, name: str) needs { std.sys.Fs } {
+fn restore(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, name: str) needs { std.sys.Fs, Store } {
     if !valid_name(name) || !known(frames, name) { return }
-    let old = std.sys.Fs.read_text("frames/$name.html") ?? ""
+    let old = std.sys.Fs.read_text("${Store.screens()}/$name.html") ?? ""
     std.sync.Shared.with_mutex(frames, { mut all => with_frame(mut all, name, |mut f| {
         f.open = false
         if old != "" { f.html = old.clone() }
     }) })
 }
 
-/// Takes the frame off the canvas. Its files stay in `frames/removed/`.
-fn remove(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, name: str) -> http.Response needs { std.sys.Fs, std.sys.Clock, http.SseHub } {
+/// Takes the frame off the canvas. Its files stay in `removed/`.
+fn remove(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, name: str) -> http.Response needs { std.sys.Fs, Store, std.sys.Clock, http.SseHub } {
     if !valid_name(name) { return plain(400, "no such frame\n") }
     if !known(frames, name) { return plain(404, "no such frame\n") }
     let now = std.sys.Clock.wall().ns
     try {
-        std.sys.Fs.make_dir_all("frames/removed")?
+        std.sys.Fs.make_dir_all("${Store.state()}/removed")?
         // A frame that never ended has no file.
-        if std.sys.Fs.exists("frames/$name.html")? { std.sys.Fs.rename("frames/$name.html", "frames/removed/$name.$now.html")? }
+        if std.sys.Fs.exists("${Store.screens()}/$name.html")? { shift("${Store.screens()}/$name.html", "${Store.state()}/removed/$name.$now.html")? }
         // Nobody can answer on a frame that left.
         for state in ["waiting", "taken"] { let _ = comments(name, state, .To { state: "done" })? }
     } catch { std.sys.IoError { .. } => return plain(500, "not removed\n") }
-    std.sys.Fs.remove("frames/$name.png") ?? ()
+    std.sys.Fs.remove("${Store.state()}/$name.png") ?? ()
     // A frame that nobody moved has no place file.
-    std.sys.Fs.rename("frames/$name.place", "frames/removed/$name.$now.place") ?? ()
+    shift("${Store.screens()}/$name.place", "${Store.state()}/removed/$name.$now.place") ?? ()
     std.sync.Shared.with_mutex(frames, { mut all => all.retain(|f| f.name != name) })
     let _ = http.SseHub.publish("canvas", http.SseFrame { event: "remove", data: "$name 0\n" })
     plain(200, "ok\n")
@@ -380,7 +425,7 @@ fn free_place(all: Vec<Frame>, name: str, w: i64, h: i64) -> str {
 }
 
 /// Puts the frame at "x y w h". Only "w h": an old frame changes its size there, a new one gets a free place.
-fn move_frame(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, name: str, move place: str) -> http.Response needs { std.sys.Fs, http.SseHub } {
+fn move_frame(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, name: str, move place: str) -> http.Response needs { std.sys.Fs, Store, http.SseHub } {
     if !valid_name(name) || place.len() > 80 { return plain(400, "no such frame\n") }
     let size = numbers(place)
     let good = (size.len() == 2 && size[0] > 0 && size[1] > 0) || (size.len() == 4 && size[2] > 0 && size[3] > 0)
@@ -400,11 +445,11 @@ fn move_frame(frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, name: str, mo
         spot
     })
     // Another size needs another picture.
-    let old = numbers(std.sys.Fs.read_text("frames/$name.place") ?? "")
+    let old = numbers(std.sys.Fs.read_text("${Store.screens()}/$name.place") ?? "")
     let new = numbers(spot)
-    if old.len() != 4 || old[2] != new[2] || old[3] != new[3] { std.sys.Fs.remove("frames/$name.png") ?? () }
+    if old.len() != 4 || old[2] != new[2] || old[3] != new[3] { std.sys.Fs.remove("${Store.state()}/$name.png") ?? () }
     let _ = http.SseHub.publish("canvas", http.SseFrame { event: "place", data: "$name 0\n$spot" })
-    save("frames/$name.place", spot)
+    save("${Store.screens()}/$name.place", spot)
 }
 
 /// May this request change the canvas? With no key set, any `X-Canvas` header will do: it only keeps other sites out.
@@ -419,13 +464,13 @@ const WAITING: i64 = 200
 const REFUSED: str = "to change this canvas send the X-Canvas header with its key: it is in the secret link\n"
 
 /// What the page is made of: a restart with the same page changes nothing for who has it open.
-fn version() -> str needs { std.sys.Fs } {
-    let page = std.sys.Fs.read_text("page.html") ?? ""
-    let pane = std.sys.Fs.read("ui.out/surface.wasm") ?? []
-    "${std.hash.wyhash(std.bytes.of_str(page).view_of(), std.hash.wyhash(pane.view_of(), 0))}"
+fn version() -> str needs { Assets } {
+    let page = asset("page.html")
+    let pane = asset("ui.out/surface.wasm")
+    "${std.hash.wyhash(page.view_of(), std.hash.wyhash(pane.view_of(), 0))}"
 }
 
-pub layer Canvas(key: str, frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, updates: std.sync.Shared<std.sync.Mutex<Vec<Update>>>): http.Exchange needs { std.sys.Fs, std.sys.Clock, http.SseHub } {
+pub layer Canvas(key: str, port: u16, frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, updates: std.sync.Shared<std.sync.Mutex<Vec<Update>>>): http.Exchange needs { Assets, std.sys.Fs, Store, std.sys.Clock, http.SseHub } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/", 0)?
         b.add(.Get, "/version", 1)?
@@ -455,13 +500,13 @@ pub layer Canvas(key: str, frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, 
         let name = req.param(0) ?? ""
         .Reply(match req.route_id {
             0 => {
-                let page = std.sys.Fs.read_text("page.html") ?? "page.html is missing"
+                let page = std.text.from_utf8_lossy(asset("page.html"))
                 plain(200, page.replace("{{version}}", version()).replace("{{locked}}", "${key != ""}")).with_content_type("text/html; charset=utf-8")
             }
             1 => plain(200, version())
             2 => {
                 let .Some(kind) = ui_type(name) else { return .Reply(plain(404, "")) }
-                let bytes = std.sys.Fs.read("ui.out/$name") catch { std.sys.IoError { .. } => return .Reply(plain(404, "")) }
+                let bytes = asset("ui.out/$name")
                 http.Response.bytes(200, move bytes).with_content_type(kind).with_header("Cache-Control", "no-store")
             }
             3 => {
@@ -492,7 +537,7 @@ pub layer Canvas(key: str, frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, 
                 ack(frames, updates, who)
             }
             16 => {
-                let list = component_list() catch { std.sys.IoError { .. } => return .Reply(plain(500, "")) }
+                let list = component_list()
                 plain(200, "$list\n").with_content_type("application/json; charset=utf-8")
             }
             17 => component(name, req.query())
@@ -543,13 +588,13 @@ pub layer Canvas(key: str, frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, 
             // `shots.sh` takes the pictures.
             11 => {
                 if !valid_name(name) || !known(frames, name) { return .Reply(plain(404, "no such frame\n")) }
-                let picture = std.sys.Fs.read("frames/$name.png") catch { std.sys.IoError { .. } => return .Reply(plain(404, "no picture yet: it comes about 1 s after `end`\n")) }
+                let picture = std.sys.Fs.read("${Store.state()}/$name.png") catch { std.sys.IoError { .. } => return .Reply(plain(404, "no picture yet: it comes about 1 s after `end`\n")) }
                 http.Response.bytes(200, move picture).with_content_type("image/png").with_header("Cache-Control", "no-store")
             }
             // How an agent uses this canvas, with the address it was asked at.
             8 => {
-                let url = "${req.header("X-Forwarded-Proto") ?? "http"}://${req.header("Host") ?? "127.0.0.1:$PORT"}"
-                let skill = std.sys.Fs.read_text("skill.md") ?? "skill.md is missing"
+                let url = "${req.header("X-Forwarded-Proto") ?? "http"}://${req.header("Host") ?? "127.0.0.1:$port"}"
+                let skill = std.text.from_utf8_lossy(asset("skill.md"))
                 // Only who already has the key reads it here.
                 let given_key = given(params(req.query()), "key", "")
                 let shown = if key == "" { "1" } else if allowed(key, .Some(given_key)) { key.clone() } else { "KEY" }
@@ -577,7 +622,7 @@ pub layer Canvas(key: str, frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, 
                         restore(frames, name)
                         let answer = receive(frames, "fail", name, move text)
                         // It was never saved: nothing is left to show.
-                        if answer.status == 200 && !(std.sys.Fs.exists("frames/$name.html") ?? true) { let _ = remove(frames, name) }
+                        if answer.status == 200 && !(std.sys.Fs.exists("${Store.screens()}/$name.html") ?? true) { let _ = remove(frames, name) }
                         answer
                     }
                     "take" => take(frames, name, text)
@@ -596,42 +641,108 @@ pub layer Canvas(key: str, frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>>, 
     }
 }
 
-/// The frames saved in `frames/`.
-fn load() -> Vec<Frame> needs { std.sys.Fs } fails { std.sys.IoError } {
-    std.sys.Fs.make_dir_all("frames")?
+/// The frames saved in the folder of the screens.
+fn load() -> Vec<Frame> needs { std.sys.Fs, Store } fails { std.sys.IoError } {
     let all: Vec<Frame> = []
-    for entry in std.sys.Fs.list("frames")? {
+    for entry in std.sys.Fs.list(Store.screens())? {
         let name = entry.name.strip_suffix(".html") catch { std.NotFound { .. } => continue }
         if !valid_name(name) { continue }
-        let html = std.text.from_utf8_lossy(std.sys.Fs.read("frames/$name.html")?)
-        let place = std.sys.Fs.read_text("frames/$name.place") ?? ""
+        let html = std.text.from_utf8_lossy(std.sys.Fs.read("${Store.screens()}/$name.html")?)
+        let place = std.sys.Fs.read_text("${Store.screens()}/$name.place") ?? ""
         all.push(Frame { name: name.clone(), html, place })
     }
     all
 }
 
+const HELP: str = "blood-canvas [FOLDER] [--state FOLDER] [--port N] [--share]
+
+An infinite canvas on this machine. Agents draw screens on it, and you click a part to comment.
+
+  FOLDER          where the screens live, one HTML file each (canvas). Put it in your repository.
+  --state FOLDER  where the rest lives: comments, old versions, pictures (FOLDER/.state, which git ignores)
+  --port N        the port on this machine (18453)
+  --share         open it to the network too. It needs CANVAS_KEY, with 20 letters or more: only who has the key draws
+  --help          this text"
+
+/// What the command line asked for.
+struct Options { screens: str = "canvas", state: str = "", port: u16 = PORT, share: bool = false }
+
+/// Reads the command line. `.None`: it is wrong, or asks for help.
+fn options(args: [str]) -> Option<Options> {
+    let out = Options {}
+    let named = false
+    let i: u64 = 0
+    while i < args.len() {
+        let arg = args[i].clone()
+        let next = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
+        match arg {
+            "--share" => out.share = true
+            "--state" => {
+                if next == "" { return .None }
+                out.state = next
+                i = i + 1
+            }
+            "--port" => {
+                let port = std.num.parse_u64(next) ?? 0u64
+                if port == 0 || port > 65535 { return .None }
+                out.port = port.to_u16()
+                i = i + 1
+            }
+            _ => {
+                if named || arg == "" || arg.starts_with("-") { return .None }
+                out.screens = arg
+                named = true
+            }
+        }
+        i = i + 1
+    }
+    .Some(out)
+}
+
 pub fn main() fails { std.sys.IoError, http.RouteConflict } {
     provide { std.sys.Host } {
-        let key = std.sys.Env.var("CANVAS_KEY") ?? ""
-        let host_port = std.num.parse_u64(std.sys.Env.var("PORT") ?? "0") ?? 0u64
-        let public = host_port > 0 && host_port < 65536
-        if public && key.len() < 20 {
-            std.sys.Stdio.eprintln("PORT opens the canvas to all: set CANVAS_KEY too, with 20 letters or more")
+        let .Some(asked) = options(std.os.args()) else {
+            std.sys.Stdio.eprintln(HELP)
             return
         }
-        let port = if public { host_port.to_u16() } else { PORT }
-        let frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>> = std.sync.Shared.new_mutex<Vec<Frame>>(load()?)
-        defer std.sync.Shared.release_mutex(move frames)
-        let old = std.sys.Fs.read_text("frames/updates.json") ?? "[]"
-        let updates: std.sync.Shared<std.sync.Mutex<Vec<Update>>> = std.sync.Shared.new_mutex<Vec<Update>>(std.json.decode<Vec<Update>>(old) ?? [])
-        defer std.sync.Shared.release_mutex(move updates)
-        provide { http.SseHub.Memory(http.SseHubConfig { max_pending_per_conn: 4096 }) } {
-            provide { Canvas(key, frames, updates), Patience(frames, updates), http.WorkerLane.None, http.PipeLane.None } {
-                std.sys.Stdio.eprintln("http://127.0.0.1:$port")
-                http.serve_exchange(port, http.ServeOptions { addr: if public { 0u32 } else { http.LOOPBACK }, tick_ms: .Some(10_000) })?
+        let key = std.sys.Env.var("CANVAS_KEY") ?? ""
+        if asked.share && key.len() < 20 {
+            std.sys.Stdio.eprintln("--share opens the canvas to the network: set CANVAS_KEY too, with 20 letters or more")
+            return
+        }
+        let screens = asked.screens.clone()
+        let state = if asked.state == "" { "$screens/.state" } else { asked.state.clone() }
+        std.sys.Fs.make_dir_all(screens)?
+        std.sys.Fs.make_dir_all(state)?
+        if asked.state == "" { std.sys.Fs.write_atomic("$state/.gitignore", std.bytes.of_str("*\n"))? }
+        provide { Folders(screens, state), Built, Carried((std.sys.Env.var("CANVAS_DEV") ?? "") != "") } {
+            let frames: std.sync.Shared<std.sync.Mutex<Vec<Frame>>> = std.sync.Shared.new_mutex<Vec<Frame>>(load()?)
+            defer std.sync.Shared.release_mutex(move frames)
+            let old = std.sys.Fs.read_text("$state/updates.json") ?? "[]"
+            let updates: std.sync.Shared<std.sync.Mutex<Vec<Update>>> = std.sync.Shared.new_mutex<Vec<Update>>(std.json.decode<Vec<Update>>(old) ?? [])
+            defer std.sync.Shared.release_mutex(move updates)
+            provide { http.SseHub.Memory(http.SseHubConfig { max_pending_per_conn: 4096 }) } {
+                provide { Canvas(key, asked.port, frames, updates), Patience(frames, updates), http.WorkerLane.None, http.PipeLane.None } {
+                    std.sys.Stdio.eprintln("http://127.0.0.1:${asked.port}  screens in $screens")
+                    http.serve_exchange(asked.port, http.ServeOptions { addr: if asked.share { 0u32 } else { http.LOOPBACK }, tick_ms: .Some(1000) }) catch {
+                        std.sys.IoError { .. } => std.sys.Stdio.eprintln("the server stopped. If port ${asked.port} is in use, choose another one: --port ${if asked.port < 65535 { asked.port + 1 } else { PORT }}")
+                        _ => ?
+                    }
+                }
             }
         }
     }
+}
+
+test "the command line says where the screens live" {
+    let .Some(plain_one) = options([]) else { assert false; return }
+    assert plain_one.screens == "canvas" && plain_one.state == "" && plain_one.port == PORT && !plain_one.share
+    let .Some(all) = options(["docs/telas", "--state", "/x", "--port", "90", "--share"]) else { assert false; return }
+    assert all.screens == "docs/telas" && all.state == "/x" && all.port == 90u16 && all.share
+    assert options(["--help"]) is .None
+    assert options(["a", "b"]) is .None
+    assert options(["--port", "0"]) is .None
+    assert options(["--state"]) is .None
 }
 
 test "a frame name can not leave its folder" {

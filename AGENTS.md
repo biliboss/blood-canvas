@@ -1,8 +1,8 @@
 # blood-canvas: for agents
 
-- The path: agent, `POST /frames/<name>/html`, memory of the server, SSE on `/live`, `document.write` in the frame. The folder `frames/` is only the copy: `.html` at the end, `.place` for the position, `.waiting`, `.taken` and `.done` for a comment.
+- The path: agent, `POST /frames/<name>/html`, memory of the server, SSE on `/live`, `document.write` in the frame. The folder of the screens keeps `.html` and `.place`; the state folder keeps the rest: `.waiting`, `.taken` and `.done` for a comment, `removed/`, pictures. `store.blood` is the only place that knows them: never write a path without `Store`.
 - Before you write Blood here, read `blood guide std` and `blood guide language` (the full skill is in the Blood repo, `skills/blood/`). Reading the compiler's source for each function was slow.
-- `frames/removed/` keeps every version before the last one, for `restore`. `frames/updates.json` is the array of `/updates`. `shots.sh` (started by `dev.sh`) makes `frames/<name>.png` after each `end`: no scripts, no network (a CSP in the page it opens).
+- `removed/` keeps every version before the last one, for `restore`. `updates.json` is the array of `/updates`. `shots.sh` (started by `dev.sh`) makes `<name>.png` after each `end`: no scripts, no network (a CSP in the page it opens).
 - The API is tested by `review.py`, which draws only the frame `teste-api`. Run it after a change of a route.
 - Mistake: a piece above 256 KB dropped everyone who listened (the default queue of an SSE reader). `QUEUE` in `main.blood` must hold a piece of 1 MB.
 - Mistake: a late `place` of an open page made a deleted frame come back. Only `begin` makes a frame.
@@ -17,12 +17,13 @@
 - Mistake: with WebGPU, Safari on a Mac showed boxes without text and text without boxes, and our test Chrome has no WebGPU, so it looked right. `ui/build.sh` turns WebGPU off.
 - The page never reloads by itself. `page.html` is read from its file, with no build: a change of its style shows at once in the open pages. A change of its script or of the log pane only says so in the log, and enters at the next reload by hand, which keeps the view, the log and the draft.
 - Mistake: `document.querySelector('style')` is Blood's own style, not ours. Ours has the id `look`.
-- `POST /frames/<name>/remove` takes a frame off the canvas; its files go to `frames/removed/`.
-- The design system is optional: `components/*.html` are templates that `/components/<name>?…` fills in (`components.blood`). One that somebody adds goes in `frames/components/` and wins over ours. A new color goes in `palette`, with its contrast measured: 4.5 for text, 3 for the border of a control. Blood's `ui.kit` has no URL yet: the frame shows pictures of it.
+- `POST /frames/<name>/remove` takes a frame off the canvas; its files go to `removed/`.
+- The design system is optional: `components/*.html` are templates that `/components/<name>?…` fills in (`components.blood`). One that somebody adds goes in `components/` of the screens folder and wins over ours. A new color goes in `palette`, with its contrast measured: 4.5 for text, 3 for the border of a control. Blood's `ui.kit` has no URL yet: the frame shows pictures of it.
 - `/mermaid` draws with Blood's own `pkg/mermaid`, with no JavaScript.
 - The ground stays still while the view moves: a moving one can give a headache.
 - Mistake: a comment on one of three equal boxes did not say which one. Now it says `(2 of 3)`.
 - `load.mjs` measures how many frames fit, on a copy at port 18454, with the score live on the canvas.
 - A change that a person notices gets a line in `CHANGELOG.md`.
-- `docs/c/` opens a canvas from a link and `docs/link.py` writes one: they share the format, so change both. `docs/skill.md` teaches it to an agent that has nothing of this repo. Its CSP and sandbox keep a stranger's frame from running or loading anything.
-- `docs/` is the site: plain HTML with no build. It follows the look of blood-lang.org (`docs/look.css`), without the logo of Blood, and says that it is not official.
+- Local first: the screens are files in the repository of the person. `follow` takes in a change on disk every second. No link, relay or cloud: 0.1.0 had a canvas inside a link, and 0.2.0 took it out.
+- `embed.sh` writes `assets.c`, which carries the page, the pane, the skill and the components inside the binary with `#embed` (Blood has no include of its own). With `CANVAS_DEV` the files on disk win.
+- `docs/` is only the landing page: plain HTML with no build. It follows the look of blood-lang.org (`docs/look.css`), without the logo of Blood, and says that it is not official.

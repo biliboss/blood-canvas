@@ -1,6 +1,6 @@
 """Tests every route and stream of the API on the running canvas: python3 review.py (about 70 s)."""
 import http.client, threading, time, json, os, glob, re, sys
-H,PORT=os.environ.get('CANVAS_HOST'),18453  # an address with https; without it, this machine
+H,PORT=os.environ.get('CANVAS_HOST'),int(os.environ.get('CANVAS_PORT',18453))  # an address with https; without it, this machine
 def con(): return http.client.HTTPSConnection(H,PORT,timeout=40) if H else http.client.HTTPConnection('127.0.0.1',PORT,timeout=40)
 def r(m,p,b=None,h={}):
     c=con(); c.request(m,p,b.encode() if isinstance(b,str) else b,{**({'X-Canvas':'1'} if m=='POST' else {}),**h}); q=c.getresponse(); return q.status,q.read()
@@ -33,7 +33,7 @@ P(A,'begin'); ok('remove unsaved',P(A,'remove'),200)
 P(A,'begin','t'); P(A,'place','400 300'); P(A,'html','<h1>um</h1>'); P(A,'end'); ok('html after end',P(A,'html','x'),409); ok('empty note',P(A,'note','a\n '),400)
 time.sleep(2.5); ok('shot',r('GET',f'/frames/{A}/shot.png'),200); P(A,'place','500 700'); ok('old shot gone',r('GET',f'/frames/{A}/shot.png'),404); time.sleep(3); d=r('GET',f'/frames/{A}/shot.png')[1]; ok('new shot size',(int.from_bytes(d[16:20],'big'),int.from_bytes(d[20:24],'big'))==(500,700),True)
 P(A,'note','<h1> um\nmude\nisto'); ok('reply before take',P(A,'reply','oi'),409); t=P(A,'take','Ana')[1].decode(); print('   ',t.strip()); l=r('GET','/comments')[1].decode(); print('   ',l.strip()); ok('who and id',bool(re.search(r'\ttaken\t<h1> um\tmude isto\tAna\t\d+\n',l)),True)
-F=os.path.join(os.path.dirname(os.path.abspath(__file__)),'frames/')
+F=os.environ.get('CANVAS_STATE','canvas/.state').rstrip('/')+'/'
 f=glob.glob(F+A+'.*.taken')[0]; s=open(f).read(); open(f,'w').write(re.sub(r'^\d+',str(time.time_ns()-601*10**9),s)); time.sleep(11.5)
 # An agent that listens may take it again at once, so look at the event, not at the state.
 ok('release event',any(e[0]=='event: release' for e in live.ev),True)
