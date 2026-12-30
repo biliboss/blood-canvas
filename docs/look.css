@@ -1,0 +1,13 @@
+/* The look of blood-lang.org: black, one red, OpenMono. Both pages of the site use it. */
+@font-face { font-family: OpenMono; font-weight: 400; font-display: swap; src: url("fonts/openmono-kinky-400.woff2") format("woff2") }
+@font-face { font-family: OpenMono; font-weight: 700; font-display: swap; src: url("fonts/openmono-brand-700.woff2") format("woff2") }
+@font-face { font-family: "OpenMono Cond"; font-weight: 500; font-display: swap; src: url("fonts/openmono-cond-500.woff2") format("woff2") }
+@font-face { font-family: Anton; font-display: swap; src: url("fonts/anton.woff2") format("woff2") }
+:root { color-scheme: dark; --black: #0a0a0a; --box: #161513; --red: #ee2d47; --hot: #ff4258; --white: #f2f2f2; --gray: #9a9a9a; --line: #3a3a3a; --mono: OpenMono, Menlo, Consolas, monospace }
+* { box-sizing: border-box; margin: 0 }
+body { background: var(--black); color: var(--white); font: 15px/25px var(--mono) }
+a { color: var(--hot); text-decoration: none } a:hover { text-decoration: underline; text-underline-offset: 4px }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer }
+:focus-visible { outline: 2px solid var(--hot); outline-offset: 4px }
+/* A word painted in red, with an edge like dry ink. */
+mark { padding: 1px 6px 2px; color: var(--black); background: var(--red); font-weight: 700; white-space: nowrap; clip-path: polygon(0 6%, 22% 0, 48% 5%, 71% 0, 99% 4%, 100% 38%, 98.6% 61%, 100% 95%, 78% 100%, 51% 95%, 27% 100%, 1% 96%, 0 66%, .9% 41%) }

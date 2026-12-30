@@ -1,0 +1,199 @@
+/// The components of the design system: small HTML templates that a URL fills in.
+///
+/// `{{text|Comentar}}` is a parameter with its default, `{{#items|A,B}}<i>{{.}}</i>{{/items}}` repeats, and
+/// `{{c.tone}}` is a color of the palette, which `theme` and `tone` choose.
+namespace canvas
+
+/// The parameters of a URL, decoded.
+fn params(query: [u8]) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for part in std.text.from_utf8_lossy(query).split("&") {
+        let cut = part.find("=") ?? part.len()
+        if cut == 0 || cut == part.len() { continue }
+        out.push((decoded(part[0..cut]), decoded(part[cut + 1..part.len()])))
+    }
+    out
+}
+
+fn decoded(text: str) -> str {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == 43 { out.push(32) } else if b == 37 && i + 2 < text.len() && hex(text.byte(i + 1)) < 16 && hex(text.byte(i + 2)) < 16 {
+            out.push(hex(text.byte(i + 1)) * 16 + hex(text.byte(i + 2)))
+            i = i + 2
+        } else { out.push(b) }
+        i = i + 1
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// The value of a hexadecimal digit, or 16.
+fn hex(b: u8) -> u8 {
+    if b >= 48 && b <= 57 { b - 48 } else if b >= 65 && b <= 70 { b - 55 } else if b >= 97 && b <= 102 { b - 87 } else { 16 }
+}
+
+fn escaped(text: str) -> str {
+    text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
+}
+
+fn given(asked: [(str, str)], name: str, other: str) -> str {
+    for (key, value) in asked { if key == name { return value.clone() } }
+    other.clone()
+}
+
+/// The colors. Every text reaches 4.5 to 1 on its ground, and every border of a control 3 to 1.
+fn palette(name: str, theme: str, tone: str) -> str {
+    let light = theme == "light"
+    match name {
+        "text" => if light { "#18181b" } else { "#f4f4f5" }
+        "muted" => if light { "#52525b" } else { "#b4b4bd" }
+        "surface" => if light { "#ffffff" } else { "#1f1f22" }
+        "line" => if light { "#71717a" } else { "#7c7c86" }
+        "danger" => if light { "#991b1b" } else { "#fca5a5" }
+        "tone" => match tone {
+            "warn" => if light { "#854d0e" } else { "#fcd34d" }
+            "danger" => if light { "#991b1b" } else { "#fca5a5" }
+            "info" => if light { "#1e40af" } else { "#93c5fd" }
+            "neutral" => if light { "#3f3f46" } else { "#d4d4d8" }
+            _ => if light { "#166534" } else { "#86efac" }
+        }
+        "toneback" => match tone {
+            "warn" => if light { "#fef3c7" } else { "#2c2410" }
+            "danger" => if light { "#fee2e2" } else { "#341517" }
+            "info" => if light { "#dbeafe" } else { "#13233d" }
+            "neutral" => if light { "#e4e4e7" } else { "#2a2a2e" }
+            _ => if light { "#dcfce7" } else { "#12291b" }
+        }
+        _ => ""
+    }
+}
+
+/// Fills a template with what the URL asks for.
+fn filled(template: str, asked: [(str, str)]) -> str {
+    let (theme, tone) = (given(asked, "theme", "dark"), given(asked, "tone", "ok"))
+    let out = ""
+    let at: u64 = 0
+    while at < template.len() {
+        let open = template.find_from("{{", at) ?? template.len()
+        out.push(template[at..open])
+        if open == template.len() { break }
+        let end = template.find_from("}}", open) ?? template.len()
+        if end == template.len() { break }
+        let tag = template[open + 2..end]
+        at = end + 2
+        let bar = tag.find("|") ?? tag.len()
+        let other = if bar < tag.len() { tag[bar + 1..tag.len()].clone() } else { "" }
+        if tag.starts_with("#") {
+            let name = tag[1..bar].clone()
+            let close = "{{/$name}}"
+            let stop = template.find_from(close, at) ?? template.len()
+            let body = filled(template[at..stop], asked)
+            for item in given(asked, name, other).split(",") { out.push(body.replace("{{.}}", escaped(item.trim()))) }
+            at = if stop + close.len() < template.len() { stop + close.len() } else { template.len() }
+        } else if tag == "." {
+            out.push("{{.}}")
+        } else if tag.starts_with("c.") {
+            out.push(palette(tag[2..tag.len()], theme, tone))
+        } else {
+            out.push(escaped(given(asked, tag[0..bar], other)))
+        }
+    }
+    out
+}
+
+/// The parameters that a template takes, each with its default.
+fn wants(template: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for part in template.split("{{") {
+        let end = part.find("}}") ?? 0
+        let bar = part.find("|") ?? part.len()
+        if bar >= end { continue }
+        let name = (if part.starts_with("#") { part[1..bar] } else { part[0..bar] }).clone()
+        if out.any(|p| p.0 == name) { continue }
+        out.push((name, part[bar + 1..end].clone()))
+    }
+    out
+}
+
+/// The template of a component: the one a person or an agent added wins over ours.
+fn template(name: str) -> Option<str> needs { std.sys.Fs } {
+    if !valid_name(name) { return .None }
+    for path in ["frames/components/$name.html", "components/$name.html"] {
+        let text = std.sys.Fs.read_text(path) ?? ""
+        if text != "" { return .Some(text.trim().clone()) }
+    }
+    .None
+}
+
+@derive(std.Json)
+struct Component { name: str, url: str, params: Vec<str>, added: bool }
+
+/// Every component, with a URL that shows its parameters.
+fn component_list() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("frames/components")?
+    let names: Vec<(str, bool)> = []
+    for (dir, added) in [("frames/components", true), ("components", false)] {
+        for entry in std.sys.Fs.list(dir)? {
+            if !entry.name.ends_with(".html") { continue }
+            let name = entry.name[0..entry.name.len() - 5].clone()
+            if !names.any(|n| n.0 == name) { names.push((name, added)) }
+        }
+    }
+    names.sort_by_key(|n| n.0.clone())
+    let out: Vec<Component> = []
+    for (name, added) in names {
+        let list: Vec<str> = []
+        for (key, value) in wants(template(name) ?? "") { list.push("$key=$value") }
+        out.push(Component { name: name.clone(), url: "/components/$name", params: list, added })
+    }
+    std.json.encode(out)
+}
+
+/// One component as HTML, ready to go in a frame. `scale` makes it larger.
+fn component(name: str, query: [u8]) -> http.Response needs { std.sys.Fs } {
+    let .Some(text) = template(name) else { return plain(404, "no such component: see /components\n") }
+    let asked = params(query)
+    let scale = std.num.parse_f64(given(asked, "scale", "1")) ?? 1.0
+    let html = filled(text, asked)
+    plain(200, if scale > 1.0 && scale <= 10.0 { "<div style=\"zoom:$scale\">$html</div>\n" } else { "$html\n" })
+}
+
+/// Adds a component, or changes one. An empty body takes away the added one, so ours comes back.
+fn add_component(name: str, text: str) -> http.Response needs { std.sys.Fs, std.sys.Clock } {
+    if !valid_name(name) { return plain(400, "a component has a name of lowercase letters, digits and hyphens\n") }
+    if text.len() > 65_536 { return plain(413, "a component has up to 64 KB\n") }
+    try {
+        std.sys.Fs.make_dir_all("frames/components")?
+        std.sys.Fs.make_dir_all("frames/removed")?
+        let path = "frames/components/$name.html"
+        let there = std.sys.Fs.exists(path)?
+        if text.trim() == "" && !there { return plain(404, "nobody added this component\n") }
+        if there { std.sys.Fs.rename(path, "frames/removed/component-$name.${std.sys.Clock.wall().ns}.html")? }
+        if text.trim() != "" { std.sys.Fs.write_atomic(path, std.bytes.of_str(text))? }
+    } catch { std.sys.IoError { .. } => return plain(500, "not saved\n") }
+    plain(200, "ok\n")
+}
+
+/// A color of the palette, for the diagrams.
+fn ink(name: str, theme: str) -> color.Rgba {
+    color.from_rgba_u32(color.parse_hex(std.bytes.of_str(palette(name, theme, "neutral"))) ?? 0x808080ff)
+}
+
+/// A Mermaid diagram as SVG, drawn by Blood itself: flowchart, sequence, state, class and pie.
+fn diagram(text: str, theme: str) -> http.Response {
+    let light = theme == "light"
+    let style = mermaid.Style {
+        text: ink("text", theme), muted: ink("muted", theme), surface: ink("surface", theme), surface_border: ink("line", theme),
+        node_fill: ink("toneback", theme), node_border: ink("line", theme), line: ink("muted", theme),
+        cluster_fill: ink("surface", theme), cluster_border: ink("line", theme), label_bg: color.from_rgba_u32(if light { 0xffffffff } else { 0x111113ff }), auto_turn: false
+    }
+    let svg = mermaid.render_svg_bare(text, style) catch {
+        mermaid.Error.Empty => return plain(400, "send the text of a diagram\n")
+        mermaid.Error.UnsupportedDiagram { header, .. } => return plain(400, "we do not draw this kind: $header\n")
+        mermaid.Error.Syntax { line, message, .. } => return plain(400, "line $line: $message\n")
+        mermaid.Error.LimitExceeded { line, .. } => return plain(400, "line $line: this diagram is too large\n")
+    }
+    plain(200, svg).with_content_type("image/svg+xml; charset=utf-8")
+}

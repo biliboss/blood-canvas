@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Canvas em Blood</title>
+<style id="look">
+  * { box-sizing: border-box }
+  body { margin: 0; height: 100dvh; display: grid; grid-template-columns: 1fr 340px; overflow: hidden; background: #111113; color: #f4f4f5; font: 14px/1.4 -apple-system, Helvetica, Arial, sans-serif }
+  #canvas { position: relative; overflow: hidden; touch-action: none; cursor: grab; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='480'%3E%3Ccircle cx='108' cy='12' fill='%2322e6ff' r='5' fill-opacity='.14'/%3E%3Ccircle cx='108' cy='12' fill='%2322e6ff' r='1.9' fill-opacity='.95'/%3E%3Ccircle cx='276' cy='420' fill='%2322e6ff' r='5' fill-opacity='.14'/%3E%3Ccircle cx='276' cy='420' fill='%2322e6ff' r='1.9' fill-opacity='.95'/%3E%3Ccircle cx='276' cy='444' fill='%2322e6ff' r='5' fill-opacity='.14'/%3E%3Ccircle cx='276' cy='444' fill='%2322e6ff' r='1.9' fill-opacity='.95'/%3E%3Ccircle cx='300' cy='252' fill='%2322e6ff' r='5' fill-opacity='.14'/%3E%3Ccircle cx='300' cy='252' fill='%2322e6ff' r='1.9' fill-opacity='.95'/%3E%3Ccircle cx='348' cy='60' fill='%2322e6ff' r='5' fill-opacity='.14'/%3E%3Ccircle cx='348' cy='60' fill='%2322e6ff' r='1.9' fill-opacity='.95'/%3E%3Ccircle cx='396' cy='156' fill='%23ff2bd6' r='5' fill-opacity='.14'/%3E%3Ccircle cx='396' cy='156' fill='%23ff2bd6' r='1.9' fill-opacity='.95'/%3E%3Ccircle cx='420' cy='300' fill='%2322e6ff' r='5' fill-opacity='.14'/%3E%3Ccircle cx='420' cy='300' fill='%2322e6ff' r='1.9' fill-opacity='.95'/%3E%3Ccircle cx='444' cy='156' fill='%23ff2bd6' r='5' fill-opacity='.14'/%3E%3Ccircle cx='444' cy='156' fill='%23ff2bd6' r='1.9' fill-opacity='.95'/%3E%3Ccircle cx='468' cy='228' fill='%2322e6ff' r='5' fill-opacity='.14'/%3E%3Ccircle cx='468' cy='228' fill='%2322e6ff' r='1.9' fill-opacity='.95'/%3E%3C/svg%3E"), radial-gradient(#8b8ba74d 1px, transparent 1.5px) 0 0 / 24px 24px, #0c0c11; background-position: 0 0 !important }
+  #canvas.panning { cursor: grabbing }
+  #world { position: absolute; transform-origin: 0 0 }
+  .frame { position: absolute; cursor: move }
+  .frame iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; pointer-events: none }
+  .frame iframe.live { position: absolute; inset: 0; pointer-events: auto }
+  .play { position: absolute; right: 0; bottom: 100%; width: 28px; height: 28px; padding: 0; transform: scale(calc(1 / var(--z))); transform-origin: 100% 100%; display: grid; place-items: center; opacity: 0; color: #fff; background: #dc2626; border: 0; border-radius: 6px 6px 0 0; cursor: pointer }
+  .play svg { width: 14px; height: 14px; fill: currentColor }
+  .frame:hover .play, .frame.picked .play, .frame.playing .play, .play:focus-visible { opacity: 1 }
+  .frame::after { content: ''; position: absolute; inset: 0; pointer-events: none; outline: calc(1px / var(--z)) solid #3f3f46 }
+  .frame.picked::after { outline: calc(2px / var(--z)) solid #dc2626 }
+  .label { position: absolute; left: 0; bottom: 100%; width: calc(100% * var(--z) - 34px); transform: scale(calc(1 / var(--z))); transform-origin: 0 100%; padding-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #a1a1aa }
+  .label[data-notes]::after { content: ' · ' attr(data-notes); color: #f4f4f5 }
+  .frame.open .label { color: #f4f4f5 }
+  #mark { position: absolute; z-index: 1; pointer-events: none; outline: calc(2px / var(--z)) solid #dc2626; outline-offset: calc(2px / var(--z)); background: #dc262614 }
+  #ask { position: absolute; z-index: 1; width: 300px; margin: 0; padding: 12px; transform-origin: 0 0; transform: scale(calc(1 / var(--z))); background: #18181b; border: 1px solid #3f3f46; border-radius: 10px; box-shadow: 0 8px 30px #0008; cursor: default }
+  #ask small { display: block; margin-bottom: 8px; color: #a1a1aa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+  #ask textarea { display: block; width: 100%; height: 72px; padding: 8px; resize: none; font: inherit; color: inherit; background: #111113; border: 1px solid #3f3f46; border-radius: 6px }
+  #ask button { margin-top: 8px; padding: 6px 12px; font: inherit; color: #fff; background: #dc2626; border: 0; border-radius: 6px }
+  #surface { position: relative; overflow: hidden; user-select: none; background: #18181b }
+  #error { position: absolute; inset: auto 16px 16px }
+  @media (max-width: 760px) { body { grid-template: 1fr 30% / 1fr } }
+</style>
+</head>
+<body>
+<div id="canvas"><div id="world"><div id="mark" hidden></div><form id="ask" hidden>
+  <small></small>
+  <textarea aria-label="O que você quer mudar" placeholder="O que você quer mudar aqui?"></textarea>
+  <button>Comentar</button>
+</form></div></div>
+<div id="surface" data-capture-scroll="true" role="group" aria-label="O que está acontecendo">
+  <canvas id="back" aria-hidden="true"></canvas>
+  <canvas id="labels" aria-hidden="true"></canvas>
+  <div id="access"></div>
+  <p id="error" role="alert" hidden></p>
+</div>
+<script type="module" src="ui/host.js"></script>
+<script>
+  const canvas = document.getElementById('canvas'), world = document.getElementById('world')
+  const frames = new Map()
+  const GAP = 80, WIDTH = 1280, HEIGHT = 800
+
+  // The log. Lines that come before Blood's pane is ready wait.
+  // What the person had on screen comes back when they reload the page themselves.
+  const kept = JSON.parse(sessionStorage.getItem('kept') || '{}')
+  let past = kept.past ?? [], waiting = [...past]
+  addEventListener('pagehide', () => sessionStorage.setItem('kept', JSON.stringify({ past, view: moved && [x, y, z], draft: words.value })))
+  const log = (kind, topic, text) => {
+    waiting.push([new Date().toLocaleTimeString('pt-BR'), kind, topic, text.replace(/\s+/g, ' ').trim()].join('\t'))
+    past.push(waiting.at(-1)); past = past.slice(-100)
+    if (globalThis.bloodPush) { bloodPush(waiting); waiting = [] }
+  }
+  const early = setInterval(() => { if (globalThis.bloodPush) { bloodPush(waiting); waiting = []; clearInterval(early) } }, 100)
+  const human = name => name.replaceAll('-', ' ')
+
+  // The view: move with the wheel or a drag, zoom with a pinch or Ctrl/Cmd and the wheel.
+  let [x, y, z] = kept.view || [0, 0, 1], moved = !!kept.view
+  const show = () => {
+    world.style.transform = `translate(${x}px, ${y}px) scale(${z})`
+    world.style.setProperty('--z', z)
+  }
+  const zoomAt = (px, py, next) => {
+    next = Math.min(4, Math.max(.03, next))
+    x = px - (px - x) * next / z
+    y = py - (py - y) * next / z
+    z = next; moved = true; show()
+  }
+  const at = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] }
+  const fit = () => {
+    if (!frames.size) return
+    const all = [...frames.values()]
+    const l = Math.min(...all.map(f => f.x)), t = Math.min(...all.map(f => f.y)) - 40
+    const w = Math.max(...all.map(f => f.x + f.w)) - l, h = Math.max(...all.map(f => f.y + f.h)) - t
+    const cw = canvas.clientWidth, ch = canvas.clientHeight
+    z = Math.min(1, (cw - 80) / w, (ch - 80) / h)
+    x = (cw - w * z) / 2 - l * z; y = (ch - h * z) / 2 - t * z
+    show()
+  }
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault()
+    if (e.ctrlKey || e.metaKey) return zoomAt(...at(e), z * Math.exp(-e.deltaY * .01))
+    x -= e.deltaX; y -= e.deltaY; moved = true; show()
+  }, { passive: false })
+  // Safari sends a pinch as its own events.
+  let pinch = 1
+  canvas.addEventListener('gesturestart', e => { e.preventDefault(); pinch = z })
+  canvas.addEventListener('gesturechange', e => { e.preventDefault(); zoomAt(...at(e), pinch * e.scale) })
+  addEventListener('keydown', e => {
+    if (e.key === 'Escape') pick(null)
+    if (e.key === '1') { moved = false; fit() }
+  })
+  addEventListener('resize', () => { if (!moved) fit() })
+
+  // The secret link ends in `#key=…`: the browser never sends that part to the server by itself. Without it, the person sees and comments.
+  const key = new URLSearchParams(location.hash.slice(1)).get('key') || ''
+  const mayDraw = '{{locked}}' !== 'true' || key !== ''
+  const skill = '/skill' + (key && `?key=${encodeURIComponent(key)}`)
+  const invite = async () => {
+    const line = `Leia a skill do canvas em ${location.origin}${skill} para saber como usar.`
+    const done = await navigator.clipboard.writeText(line).then(() => true, () => false)
+    if (done) log('use', '', 'Instrução copiada. Cole na conversa do agente.')
+    else prompt('O navegador não deixou copiar. Copie daqui:', line)
+  }
+  // "Ver" in the log goes to the frame.
+  const go = f => {
+    z = Math.min(1, (canvas.clientWidth - 80) / f.w, (canvas.clientHeight - 100) / f.h)
+    x = (canvas.clientWidth - f.w * z) / 2 - f.x * z; y = (canvas.clientHeight - f.h * z) / 2 - f.y * z + 10
+    moved = true; pick(f); show()
+  }
+  for (const act of ['pointerup', 'click', 'keyup']) {
+    document.getElementById('surface').addEventListener(act, () => setTimeout(() => {
+      const asked = globalThis.bloodPick?.(), f = frames.get(asked)
+      if (f) go(f)
+      if (asked === '@skill') open(skill, '_blank', 'noopener')
+      if (asked === '@copy') invite()
+    }))
+  }
+
+  const send = (name, act, body) => fetch(`/frames/${name}/${act}`, { method: 'POST', headers: { 'X-Canvas': key || '1' }, body })
+  const pick = f => {
+    for (const other of frames.values()) { other.el.classList.remove('picked'); if (other !== f) stop(other) }
+    f?.el.classList.add('picked')
+  }
+  canvas.addEventListener('pointerdown', e => {
+    if (e.button > 1) return
+    const f = e.button === 0 && frames.get(e.target.closest('.frame')?.dataset.name)
+    pick(f || null); closeAsk()
+    canvas.setPointerCapture(e.pointerId)
+    canvas.classList.toggle('panning', !f)
+    let far = 0
+    if (f) f.held = true
+    const drag = m => {
+      far += Math.abs(m.movementX) + Math.abs(m.movementY)
+      mark.hidden = true
+      if (f && !mayDraw) return
+      if (f) { f.x += m.movementX / z; f.y += m.movementY / z; put(f) } else { x += m.movementX; y += m.movementY; moved = true; show() }
+    }
+    const drop = () => {
+      canvas.removeEventListener('pointermove', drag)
+      canvas.classList.remove('panning')
+      if (f) f.held = false
+      if (f && far > 3 && !mayDraw) {
+        log('use', '', 'Este link é para ver e comentar. Para mover, use o link secreto.')
+      } else if (f && far > 3) {
+        send(f.name, 'place', [f.x, f.y, f.w, f.h].map(Math.round).join(' '))
+        log('use', '', `Você mudou ${human(f.name)} de lugar.`)
+      } else if (f) {
+        const [px, py] = at(e)
+        openAsk(f, (px - x) / z, (py - y) / z)
+      }
+    }
+    canvas.addEventListener('pointermove', drag)
+    canvas.addEventListener('pointerup', drop, { once: true })
+    canvas.addEventListener('pointercancel', drop, { once: true })
+  })
+  // Play: a copy of the frame that answers the mouse and runs its scripts. Its sandbox has no `allow-same-origin`,
+  // so a script in it can not touch the canvas. The square, Escape or a click outside stops it.
+  const ICON = { play: '<svg viewBox="0 0 14 14"><path d="M3 1l10 6-10 6z"/></svg>', stop: '<svg viewBox="0 0 14 14"><path d="M2 2h10v10H2z"/></svg>' }
+  const face = f => { f.play.innerHTML = f.running ? ICON.stop : ICON.play; f.play.ariaLabel = `${f.running ? 'Parar' : 'Usar'} ${human(f.name)}` }
+  const stop = f => {
+    if (!f.running) return
+    f.running.remove(); f.running = null
+    f.el.classList.remove('playing'); face(f)
+  }
+  // The keyboard is inside the played frame, and only a script of its own can pass Escape on.
+  const KEYS = "<script>addEventListener('keydown', e => { if (e.key === 'Escape') parent.postMessage('stop', '*') })<\/script>"
+  addEventListener('message', e => {
+    for (const f of frames.values()) if (e.data === 'stop' && e.source === f.running?.contentWindow) { stop(f); pick(null) }
+  })
+  const play = f => {
+    stop(f); closeAsk(); pick(f)
+    f.running = document.createElement('iframe')
+    f.running.className = 'live'
+    f.running.setAttribute('sandbox', 'allow-scripts allow-forms')
+    f.running.srcdoc = f.html + KEYS
+    f.el.append(f.running); f.el.classList.add('playing'); face(f)
+    f.running.focus()
+  }
+  // Two clicks play it too.
+  canvas.addEventListener('dblclick', e => {
+    const [px, py] = at(e), wx = (px - x) / z, wy = (py - y) / z
+    const f = [...frames.values()].reverse().find(f => wx >= f.x && wx <= f.x + f.w && wy >= f.y && wy <= f.y + f.h)
+    if (f) play(f)
+  })
+
+  // A click on a frame asks for a change, at the point of the click.
+  const ask = document.getElementById('ask'), words = ask.querySelector('textarea')
+  let about = null, sending = false
+  words.value = kept.draft ?? ''
+  // The border around what a comment at this point is about: the element there, or the whole frame.
+  const mark = document.getElementById('mark')
+  const aim = (f, wx, wy) => {
+    const el = f.page.contentDocument?.elementFromPoint(wx - f.x, wy - f.y)
+    const part = el && el.tagName !== 'HTML' && el.tagName !== 'BODY'
+    const r = part ? el.getBoundingClientRect() : { left: 0, top: 0, right: f.w, bottom: f.h }
+    const l = Math.max(0, r.left), t = Math.max(0, r.top)
+    mark.style.cssText = `left:${f.x + l}px;top:${f.y + t}px;width:${Math.min(f.w, r.right) - l}px;height:${Math.min(f.h, r.bottom) - t}px`
+    mark.hidden = false
+    return part ? el : null
+  }
+  canvas.addEventListener('pointermove', e => {
+    if (about || e.buttons) return
+    const f = frames.get(e.target.closest('.frame')?.dataset.name)
+    if (!f || f.running || e.target.closest('.play, .label')) { mark.hidden = true; return }
+    const [px, py] = at(e)
+    aim(f, (px - x) / z, (py - y) / z)
+  })
+  canvas.addEventListener('pointerleave', () => { if (!about) mark.hidden = true })
+  const openAsk = (f, wx, wy) => {
+    const el = aim(f, wx, wy)
+    // The border says what the comment is about, so the frame does not have one too.
+    f.el.classList.remove('picked')
+    const said = el?.textContent.replace(/\s+/g, ' ').trim().slice(0, 80) || ''
+    const tag = el ? `<${el.tagName.toLowerCase()}${el.getAttribute('class') ? ` class="${el.getAttribute('class')}"` : ''}>` : ''
+    // Equal elements look the same in words, so the comment says which one: (2 of 3).
+    const twins = el ? [...f.page.contentDocument.getElementsByTagName(el.tagName)].filter(o => o.className === el.className && o.textContent === el.textContent) : []
+    about = { f, where: tag ? `${tag}${twins.length > 1 ? ` (${twins.indexOf(el) + 1} of ${twins.length})` : ''} ${said}` : 'a tela inteira' }
+    ask.querySelector('small').textContent = `${human(f.name)}: ${tag ? said || 'este elemento' : 'a tela inteira'}`
+    ask.style.left = `${wx}px`; ask.style.top = `${wy}px`
+    ask.hidden = false; words.focus({ preventScroll: true })
+  }
+  const closeAsk = () => { ask.hidden = true; mark.hidden = true; about = null }
+  for (const act of ['pointerdown', 'dblclick', 'wheel']) ask.addEventListener(act, e => e.stopPropagation())
+  words.addEventListener('keydown', e => {
+    e.stopPropagation()
+    if (e.key === 'Escape') { closeAsk(); pick(null) }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask.requestSubmit() }
+  })
+  ask.addEventListener('submit', async e => {
+    e.preventDefault()
+    if (!about || sending || !words.value.trim()) return
+    const { f, where } = about
+    sending = true
+    const res = await send(f.name, 'note', `${where.replace(/\s+/g, ' ')}\n${words.value.trim()}`).catch(() => null)
+    sending = false
+    // What the person wrote stays in the box when it did not arrive.
+    if (!res?.ok) return log('fail', '', 'Seu comentário não chegou. Ele continua na caixa: tente de novo.')
+    words.value = ''; closeAsk()
+  })
+
+  const put = f => { f.el.style.cssText = `left:${f.x}px;top:${f.y}px;width:${f.w}px;height:${f.h}px` }
+  // The first free place, in rows of 5.
+  const place = f => {
+    for (let n = 0; ; n++) {
+      f.x = n % 5 * (WIDTH + GAP); f.y = Math.floor(n / 5) * (HEIGHT + GAP * 3)
+      if (![...frames.values()].some(o => o !== f && f.x < o.x + o.w + GAP && o.x < f.x + f.w + GAP && f.y < o.y + o.h + GAP && o.y < f.y + f.h + GAP)) return
+    }
+  }
+  const make = (name, spot) => {
+    const f = { name, x: 0, y: 0, w: WIDTH, h: HEIGHT, seq: 0, late: null }
+    const old = spot && spot.split(' ').map(Number)
+    if (old && old.length === 4 && old.every(Number.isFinite)) [f.kept, f.x, f.y, f.w, f.h] = [true, ...old]
+    else place(f)
+    f.el = document.createElement('div')
+    f.el.className = 'frame'; f.el.dataset.name = name
+    f.label = document.createElement('div')
+    f.label.className = 'label'; f.label.textContent = human(name)
+    f.page = document.createElement('iframe')
+    // No scripts run in a frame: raw HTML and CSS only. We are the ones who write in it.
+    f.page.setAttribute('sandbox', 'allow-same-origin')
+    f.play = document.createElement('button')
+    f.play.className = 'play'; face(f)
+    for (const act of ['pointerdown', 'dblclick']) f.play.addEventListener(act, e => e.stopPropagation())
+    f.play.addEventListener('click', () => f.running ? stop(f) : play(f))
+    f.el.append(f.label, f.page, f.play)
+    world.append(f.el); put(f); frames.set(name, f)
+    if (!moved) fit()
+    return f
+  }
+  // The browser reads the HTML while it comes, as in a page that loads slowly.
+  const empty = f => { f.page.contentDocument.open(); f.seq = 0; f.html = '' }
+  const write = (f, html) => { f.page.contentDocument.write(html); f.html += html }
+  const close = f => { f.page.contentDocument.close(); f.el.classList.remove('open') }
+
+  // Reads the whole frame, then the pieces that came meanwhile.
+  const read = async (f, open) => {
+    f.late = []
+    const res = await fetch(`/frames/${f.name}`, { cache: 'no-store' })
+    const html = await res.text()
+    if (!f.el.isConnected) return
+    empty(f); write(f, html); f.seq = Number(res.headers.get('X-Seq')) || 0
+    f.el.classList.toggle('open', open)
+    const late = f.late; f.late = null
+    for (const act of late) act()
+    if (!open && !late.length) close(f)
+  }
+  const heard = {}
+  const on = (event, act) => { heard[event] = e => {
+    const cut = e.data.indexOf('\n'), [name, seq] = e.data.slice(0, cut).split(' ')
+    const f = frames.get(name) ?? (event === 'end' || event === 'fail' || event === 'remove' || event === 'place' || event === 'comments' || event === 'release' || event === 'reply' ? null : make(name))
+    if (!f) return
+    const run = () => act(f, e.data.slice(cut + 1), Number(seq))
+    if (f.late) f.late.push(run); else run()
+  } }
+
+  on('begin', (f, ask) => {
+    f.seq = 0; f.html = ''; f.el.classList.add('open'); f.since = performance.now(); f.thought = ''
+    f.label.textContent = `${human(f.name)}: pensando`
+    log('think', f.name, ask ? `${human(f.name)}: ${ask}` : `O agente vai fazer ${human(f.name)}.`)
+  })
+  on('think', (f, text) => {
+    f.thought = ((f.thought ?? '') + text).slice(-160)
+    f.label.textContent = `${human(f.name)}: ${f.thought.slice(-80)}`
+    log('think', f.name, `${human(f.name)}: ${f.thought}`)
+  })
+  on('html', (f, text, seq) => {
+    if (seq <= f.seq) return
+    if (seq > f.seq + 1) return read(f, true)
+    if (!f.html) { f.label.textContent = `${human(f.name)}: desenhando` }
+    if (seq === 1) empty(f)
+    f.seq = seq; write(f, text)
+    if (performance.now() - (f.told ?? 0) > 400) {
+      f.told = performance.now()
+      log('draw', f.name, `O agente está desenhando ${human(f.name)}. ${f.html.length.toLocaleString('pt-BR')} letras até agora.`)
+    }
+  })
+  on('end', f => {
+    close(f); f.label.textContent = human(f.name)
+    if (f.running) f.running.srcdoc = f.html + KEYS
+    const s = Math.max(1, Math.round((performance.now() - f.since) / 1000))
+    const took = f.since ? ` em ${s} ${s === 1 ? 'segundo' : 'segundos'}` : ''
+    log('done', f.name, `${human(f.name)} ficou pronto${took}.`)
+    f.since = 0
+    if (!f.kept) { f.kept = true; send(f.name, 'place', [f.x, f.y, f.w, f.h].map(Math.round).join(' ')) }
+  })
+  // The canvas has no agent of its own: a comment waits here until one takes it.
+  const marks = async () => {
+    const lines = (await (await fetch('/comments', { cache: 'no-store' })).text()).split('\n').filter(Boolean).map(l => l.split('\t'))
+    for (const f of frames.values()) {
+      const mine = lines.filter(l => l[0] === f.name)
+      if (!mine.length) { delete f.label.dataset.notes; continue }
+      const n = mine.filter(l => l[1] === 'waiting').length
+      f.waits = n
+      f.label.dataset.notes = n ? `${n} ${n === 1 ? 'comentário espera' : 'comentários esperam'} um agente` : 'um agente está respondendo'
+    }
+  }
+  on('note', (f, text) => { log('use', '', `Você pediu em ${human(f.name)}: ${text.slice(text.indexOf('\n') + 1)}`); marks() })
+  on('take', (f, who) => { log('think', f.name, `${who} ouviu ${f.waits > 1 ? `seus ${f.waits} pedidos` : 'seu pedido'} em ${human(f.name)}.`); marks() })
+  on('reply', (f, text) => { log('done', f.name, `Resposta em ${human(f.name)}: ${text}`); marks() })
+  on('release', f => { log('note', f.name, `Ninguém respondeu em ${human(f.name)} por 10 minutos. O pedido voltou a esperar um agente.`); marks() })
+  on('comments', () => marks())
+  // Another page moved it. The frame under this person's own hand stays there.
+  on('place', (f, spot) => {
+    const [a, b, w, h] = spot.split(' ').map(Number)
+    if (![a, b, w, h].every(Number.isFinite) || f.held) return
+    Object.assign(f, { kept: true, x: a, y: b, w, h }); put(f)
+    if (!moved) fit()
+  })
+  const drop = f => {
+    if (about?.f === f) closeAsk()
+    f.el.remove(); frames.delete(f.name)
+    log('note', '', `${human(f.name)} saiu do canvas.`)
+    if (!moved) fit()
+  }
+  on('remove', drop)
+  on('fail', (f, why) => {
+    read(f, false); f.label.textContent = `${human(f.name)}: falhou`
+    log('fail', f.name, `${human(f.name)} parou no meio. ${why}`)
+  })
+
+  // The page never reloads by itself. At every connection it takes what it does not have yet.
+  let live, version = '{{version}}'
+  const sync = async () => {
+    const lines = (await (await fetch('/frames', { cache: 'no-store' })).text()).split('\n').filter(Boolean)
+    // The frames with a place come first, so the others do not take it.
+    const known = lines.map(line => line.split(' ')).sort((a, b) => !a[2] - !b[2])
+    for (const f of [...frames.values()]) if (!known.some(k => k[0] === f.name)) drop(f)
+    for (const [name, open, ...spot] of known) {
+      const f = frames.get(name)
+      if (!f) read(make(name, spot.join(' ')), open === 'true')
+      else if (f.el.classList.contains('open')) { f.label.textContent = human(name); read(f, open === 'true') }
+    }
+    await marks()
+    const now = await (await fetch('/version', { cache: 'no-store' })).text()
+    if (now === version) return
+    version = now
+    const next = new DOMParser().parseFromString(await (await fetch('/', { cache: 'no-store' })).text(), 'text/html')
+    document.getElementById('look').textContent = next.getElementById('look').textContent
+    if (next.querySelector('script:not([src])').textContent.replace(now, '') !== script.replace(first, '') || pane !== await panes()) {
+      log('note', '', 'O canvas tem uma versão nova. Ela entra quando você recarregar a página.')
+    }
+  }
+  const first = version, script = document.currentScript.textContent
+  const panes = async () => (await (await fetch('/ui/surface.wasm', { cache: 'no-store' })).arrayBuffer()).byteLength
+  let pane
+  panes().then(size => pane = size)
+  const connect = () => {
+    live = new EventSource('/live')
+    for (const event in heard) live.addEventListener(event, heard[event])
+    live.onopen = () => sync().catch(() => { live.close(); setTimeout(connect, 500) })
+    // While the server restarts, the proxy in front of it answers with an error, and then the browser gives up for good.
+    live.onerror = () => { if (live.readyState === EventSource.CLOSED) setTimeout(connect, 500) }
+  }
+  // `dev.sh` says that the page's file changed.
+  heard.changed = () => sync()
+  connect()
+  show()
+</script>
+</body>
+</html>

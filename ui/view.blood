@@ -1,0 +1,143 @@
+/// The log beside the canvas, drawn with Blood's own UI kit. The page's script sends each line as `Msg.Line`.
+namespace preview
+
+const DARK: ui.tokens.Theme = ui.tokens.Theme.Dark
+
+/// A line with the `topic` of a recent one takes its place: one line for each frame while the agent draws it.
+struct Event { at: str, kind: str, topic: str, text: str }
+
+enum Msg {
+    Line { line: str }
+    Go { topic: str }
+    Copy
+    Skill
+}
+
+struct Model {
+    events: Vec<Event> = []
+    /// What the person asked for: a frame to see, `@copy` or `@skill`. The page's script takes it with `take_pick`.
+    pick: str = ""
+}
+
+fn busy(e: Event) -> bool { e.kind == "think" || e.kind == "draw" }
+
+fn kind_badge(kind: str) -> (str, ui.kit.BadgeTone) {
+    match kind {
+        "think" => ("Pensando", .Warn)
+        "draw" => ("Desenhando", .Accent)
+        "done" => ("Pronto", .Ok)
+        "fail" => ("Falhou", .Danger)
+        "use" => ("Você", .Link)
+        _ => ("Recado", .Neutral)
+    }
+}
+
+/// The lines of `text`, broken at spaces: the browser host paints one line for each text and cuts the rest.
+fn wrapped(text: str) -> Vec<str> {
+    let lines: Vec<str> = []
+    let line = ""
+    for word in text.split(" ") {
+        if line == "" {
+            line = word.clone()
+        } else if line.len() + word.len() < 44 {
+            line = "$line $word"
+        } else {
+            lines.push(line)
+            line = word.clone()
+        }
+    }
+    lines.push(line)
+    lines
+}
+
+fn event_row(e: Event, mut v: ui.View<Msg>) {
+    v.row("head", ui.Box { h: .Hug, gap: 8.0, align: .Center }, |mut v| {
+        let (label, tone) = kind_badge(e.kind)
+        ui.kit.badge(mut v, "kind", label, tone, DARK)
+        ui.kit.section_heading(mut v, "at", e.at, DARK)
+        v.space()
+        if busy(e) { ui.kit.spinner(mut v, "busy", 14.0, ui.Theme.dark().accent) }
+        if e.topic != "" {
+            ui.kit.button(mut v, "go", "Ver", ui.kit.ButtonStyle { size: .Sm }, DARK, Msg.Go { topic: e.topic.clone() })
+        }
+    })
+    let lines = wrapped(e.text)
+    v.col("text", ui.Box { h: .Hug, gap: 2.0 }, |mut v| {
+        for i in 0..lines.len() {
+            v.row_ix(i, ui.Box { h: .Hug }, |mut v| { v.text_box("line", lines[i], .Fill, .Hug, ui.StyleId.none()) })
+        }
+    })
+}
+
+/// How many frames the agents are making, finished and lost, since the page opened.
+fn summary(s: Model, mut v: ui.View<Msg>) {
+    let (making, done, lost) = (0u64, 0u64, 0u64)
+    for e in s.events {
+        if busy(e) { making = making + 1 }
+        if e.kind == "done" { done = done + 1 }
+        if e.kind == "fail" { lost = lost + 1 }
+    }
+    v.row("summary", ui.Box { h: .Hug, gap: 8.0 }, |mut v| {
+        ui.kit.badge(mut v, "making", if making == 0 { "Nada em andamento" } else { "Em andamento: $making" }, if making == 0 { .Neutral } else { .Accent }, DARK)
+        if done > 0 { ui.kit.badge(mut v, "done", "Prontos: $done", .Ok, DARK) }
+        if lost > 0 { ui.kit.badge(mut v, "lost", "Falharam: $lost", .Danger, DARK) }
+    })
+}
+
+/// The foot of the panel: the line that brings another agent here.
+fn invite(mut v: ui.View<Msg>) {
+    v.col("invite", ui.Box { h: .Hug, gap: 10.0 }, |mut v| {
+        ui.kit.section_heading(mut v, "title", "Chame outro agente", DARK)
+        let lines = wrapped("Cole a instrução na conversa dele. Ele lê a skill e desenha aqui.")
+        v.col("text", ui.Box { h: .Hug, gap: 2.0 }, |mut v| {
+            for i in 0..lines.len() {
+                v.row_ix(i, ui.Box { h: .Hug }, |mut v| { v.text_box("line", lines[i], .Fill, .Hug, ui.StyleId.none()) })
+            }
+        })
+        v.row("buttons", ui.Box { h: .Hug, gap: 8.0 }, |mut v| {
+            ui.kit.button(mut v, "copy", "Copiar instrução", ui.kit.ButtonStyle { kind: .Primary }, DARK, Msg.Copy)
+            ui.kit.button(mut v, "skill", "Ler a skill", ui.kit.ButtonStyle {}, DARK, Msg.Skill)
+        })
+    })
+}
+
+pub fn draw(s: Model, mut v: ui.View<Msg>) {
+    ui.kit.panel(mut v, "events", 20.0, 14.0, DARK, |mut v| {
+        ui.kit.section_heading(mut v, "title", "O que está acontecendo", DARK)
+        summary(s, mut v)
+        ui.kit.divider_h(mut v, "line", DARK)
+        v.scroll("list", ui.Box { h: .Fill, gap: 16.0 }, |mut v| {
+            // The newest is on top. Its key is its place in the log, so the older rows keep theirs.
+            for i in 0..s.events.len() {
+                let ix = s.events.len() - 1 - i
+                let enter = v.style(ui.Style { fade_enter: true, animate: true, enter_dy: -12.0 })
+                v.col_ix(ix, ui.Box { h: .Hug, gap: 4.0, style: enter }, |mut v| { event_row(s.events[ix], mut v) })
+            }
+        })
+        ui.kit.divider_h(mut v, "line2", DARK)
+        invite(mut v)
+    })
+}
+
+pub fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        Msg.Line { line } => {
+            let parts = line.split("\t")
+            if parts.len() < 4 { return cmds }
+            let event = Event { at: parts[0].clone(), kind: parts[1].clone(), topic: parts[2].clone(), text: parts[3].clone() }
+            if event.topic != "" {
+                for i in 0..s.events.len() {
+                    if s.events[i].topic == event.topic {
+                        s.events[i] = move event
+                        return cmds
+                    }
+                }
+            }
+            s.events.push(move event)
+        }
+        Msg.Go { topic } => s.pick = move topic
+        Msg.Copy => s.pick = "@copy"
+        Msg.Skill => s.pick = "@skill"
+    }
+    cmds
+}
