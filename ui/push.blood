@@ -1,0 +1,21 @@
+
+/// Hands one line of the event log to the view, from the page's script.
+@export("push_event")
+pub fn push_event(handle: u64, line: [u8]) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    ui.dispatch_with(mut s.surface.win, mut s.model, Msg.Line { line: std.text.from_utf8_lossy(line) }, draw, on)
+    true
+}
+
+/// Writes in `out` the name of the frame that the person asked to see, once, and answers its length. 0: none.
+@export("take_pick")
+pub fn take_pick(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let len = s.model.pick.len()
+    if len > out.len() { return 0u32 }
+    for i in 0..len { out[i] = s.model.pick.byte(i) }
+    s.model.pick = ""
+    len.to_u32()
+}
