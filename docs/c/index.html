@@ -3,30 +3,29 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- The frames get this rule too: nothing in a link can load from the network or send to it. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'">
+<!-- The frames get this rule too: nothing in a link can load from another site or send to it. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' 'self'; img-src data:; font-src data: 'self'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<title>Blood Canvas</title>
+<title>Canvas, made in Blood</title>
+<link rel="stylesheet" href="../look.css">
 <style>
-  :root { color-scheme: dark; --page: #322b27; --text: #ede8e0; --quiet: #b6ada2; --line: #5d554e; --hair: #443d38 }
-  * { box-sizing: border-box }
-  body { margin: 0; height: 100dvh; display: grid; grid-template-rows: 1fr auto; overflow: hidden; background: var(--page); color: var(--text); font: 16px/24px Helvetica, "Helvetica Neue", Arial, sans-serif }
-  #canvas { position: relative; overflow: hidden; touch-action: none; cursor: grab; background: radial-gradient(var(--line) 1px, transparent 1.5px) 0 0 / 24px 24px, #0003 }
+  body { height: 100dvh; display: grid; grid-template-rows: 1fr auto; overflow: hidden; }
+  #canvas { position: relative; overflow: hidden; touch-action: none; cursor: grab; background: radial-gradient(var(--line) 1px, transparent 1.5px) 0 0 / 24px 24px, var(--black) }
   #canvas.panning { cursor: grabbing }
   #world { position: absolute; transform-origin: 0 0 }
   .frame { position: absolute; cursor: pointer }
   .frame iframe { display: block; width: 100%; height: 100%; border: 0; background: #fff; pointer-events: none }
-  .frame > small { position: absolute; left: 0; bottom: 100%; padding-bottom: 8px; transform: scale(calc(1 / var(--z))); transform-origin: 0 100%; font-size: 14px; line-height: 20px; color: var(--quiet); white-space: nowrap }
-  .pin { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; padding: 0; transform: scale(calc(1 / var(--z))); border: 2px solid var(--text); border-radius: 50%; background: var(--page); color: var(--text); font: 14px/20px Helvetica, Arial, sans-serif; cursor: pointer }
-  form { position: absolute; left: 16px; bottom: 16px; width: min(360px, 100% - 32px); padding: 16px; border-radius: 8px; background: var(--hair); box-shadow: 0 4px 8px #0003, 0 16px 40px #00000059; cursor: default }
-  form small { display: block; margin-bottom: 8px; font-size: 14px; line-height: 20px; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-  textarea { display: block; width: 100%; height: 96px; padding: 8px; resize: none; font: inherit; color: inherit; background: var(--page); border: 1px solid var(--quiet); border-radius: 4px }
-  button.act { height: 48px; padding: 0 24px; border: 0; border-radius: 4px; background: var(--text); color: var(--page); font: inherit; box-shadow: 0 2px 4px #0000004d, 0 8px 16px #0006; cursor: pointer }
+  .frame > small { position: absolute; left: 0; bottom: 100%; padding-bottom: 8px; transform: scale(calc(1 / var(--z))); transform-origin: 0 100%; font-size: 14px; line-height: 20px; color: var(--gray); white-space: nowrap }
+  .pin { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; padding: 0; transform: scale(calc(1 / var(--z))); border: 2px solid var(--black); background: var(--red); color: var(--black); font: 700 14px/20px var(--mono); cursor: pointer }
+  form { position: absolute; left: 16px; bottom: 16px; width: min(360px, 100% - 32px); padding: 16px; background: #1d1b19; border-left: 3px solid var(--red); cursor: default }
+  form small { display: block; margin-bottom: 8px; font-size: 14px; line-height: 20px; color: var(--gray); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  textarea { display: block; width: 100%; height: 96px; padding: 8px; resize: none; font: inherit; color: inherit; background: var(--black); border: 1px solid var(--gray); }
+  button.act { height: 48px; padding: 0 24px; border: 0; background: var(--red); color: var(--black); font: 700 15px/25px var(--mono); cursor: pointer }
   form .act { margin-top: 16px } button.plain { margin-left: 16px; padding: 8px 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer }
-  :focus-visible { outline: 2px solid var(--text); outline-offset: 2px }
+  :focus-visible { outline: 2px solid var(--hot); outline-offset: 2px }
   footer { display: flex; gap: 8px 24px; align-items: center; justify-content: space-between; padding: 16px 24px; border-top: 1px solid var(--line) }
-  footer p { margin: 0; font-size: 14px; line-height: 20px; color: var(--quiet) } #acts { flex: none } #acts .act { margin-left: 24px }
+  footer p { font-size: 14px; line-height: 20px; color: var(--gray) } #acts { flex: none } #acts .act { margin-left: 24px }
   @media (max-width: 640px) { footer { flex-wrap: wrap } footer p { width: 100% } }
   [hidden] { display: none !important }
 </style>

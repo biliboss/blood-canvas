@@ -39,4 +39,4 @@ One server is one canvas. The pictures (`shot.png`) need Chrome, so they do not 
 
 ## License
 
-[MIT](LICENSE). What changed: [CHANGELOG.md](CHANGELOG.md). The font Jost of the site has its own license, in `docs/fonts/OFL.txt`.
+[MIT](LICENSE). What changed: [CHANGELOG.md](CHANGELOG.md). The site uses the fonts OpenMono and Anton, with their own licenses in `docs/fonts/`. A community project, not made by the Blood team.

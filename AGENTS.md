@@ -25,4 +25,4 @@
 - `load.mjs` measures how many frames fit, on a copy at port 18454, with the score live on the canvas.
 - A change that a person notices gets a line in `CHANGELOG.md`.
 - `docs/c/` opens a canvas from a link and `docs/link.py` writes one: they share the format, so change both. `docs/skill.md` teaches it to an agent that has nothing of this repo. Its CSP and sandbox keep a stranger's frame from running or loading anything.
-- `docs/` is the site: plain HTML with no build. Its example plays in the page and needs no server.
+- `docs/` is the site: plain HTML with no build. It follows the look of blood-lang.org (`docs/look.css`), without the logo of Blood, and says that it is not official.
